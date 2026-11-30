@@ -153,3 +153,20 @@ tbody tr:last-child td { border-bottom: 0; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+/* Compact export menu and print/PDF layout */
+.export-menu { position: relative; display: inline-flex; }
+.export-options { position: absolute; z-index: 20; inset-inline-end: 0; top: calc(100% + 6px); min-width: 180px; display: grid; gap: 4px; padding: 6px; border: 1px solid var(--border); border-radius: 12px; background: #142630; box-shadow: 0 12px 30px #0006; }
+.export-options button { padding: 10px 12px; border: 0; border-radius: 8px; background: transparent; color: var(--text); text-align: right; white-space: nowrap; }
+.export-options button:hover { background: #ffffff10; }
+.refresh-hint { font-size: 11px; }
+@media print {
+  body, html { background: #fff !important; color: #111 !important; }
+  .dashboard { width: 100%; padding: 0; color: #111 !important; }
+  .topbar, .tabbar, .page-heading, .toolbar, .form-reveal, .row-actions, .app-footer, button { display: none !important; }
+  .panel, .stat-card { break-inside: avoid; background: #fff !important; color: #111 !important; border: 1px solid #bbb !important; box-shadow: none !important; }
+  .stat-card > span, .stat-card small, .muted, th { color: #444 !important; }
+  h1, h2, td, th, strong, span { color: #111 !important; }
+  table { white-space: normal; }
+  .page-content { padding: 0; }
+}
