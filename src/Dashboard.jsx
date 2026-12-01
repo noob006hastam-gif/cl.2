@@ -12,13 +12,48 @@ const jalaliDate = (iso) => {
   const get = (type) => parts.find((part) => part.type === type)?.value || '';
   return `${get('year')}/${get('month')}/${get('day')}`;
 };
-const monthStart = () => `${today().slice(0, 7)}-01`;
+// Storage remains ISO/Gregorian for database compatibility; every user-facing date is Jalali.
+const jalaliParts = (iso) => {
+  if (!iso) return null;
+  const [y, m, d] = iso.split('-').map(Number);
+  if (!y || !m || !d) return null;
+  const parts = new Intl.DateTimeFormat('fa-IR-u-ca-persian-nu-latn', { year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(Date.UTC(y, m - 1, d, 12)));
+  const get = (type) => Number(parts.find((part) => part.type === type)?.value);
+  return { year: get('year'), month: get('month'), day: get('day') };
+};
+const jalaliInputValue = (iso) => {
+  const p = jalaliParts(iso);
+  return p ? `${p.year}/${String(p.month).padStart(2, '0')}/${String(p.day).padStart(2, '0')}` : '';
+};
+const jalaliInputToIso = (value) => {
+  const normalized = normalizeDigits(value).replace(/[.\-]/g, '/').trim();
+  const match = normalized.match(/^(\d{4})\/(\d{1,2})\/(\d{1,2})$/);
+  if (!match) return '';
+  const [, ys, ms, ds] = match;
+  const jy = Number(ys), jm = Number(ms), jd = Number(ds);
+  if (jm < 1 || jm > 12 || jd < 1 || jd > (jm <= 6 ? 31 : jm <= 11 ? 30 : 30)) return '';
+  // Find the Gregorian date corresponding to Farvardin 1 of the requested Jalali year.
+  const start = new Date(Date.UTC(jy + 621, 2, 19, 12));
+  let newYear = null;
+  for (let offset = 0; offset < 6; offset += 1) {
+    const candidate = new Date(start.getTime() + offset * 86400000);
+    const parts = jalaliParts(`${candidate.getUTCFullYear()}-${String(candidate.getUTCMonth()+1).padStart(2,'0')}-${String(candidate.getUTCDate()).padStart(2,'0')}`);
+    if (parts?.year === jy && parts.month === 1 && parts.day === 1) { newYear = candidate; break; }
+  }
+  if (!newYear) return '';
+  const dayOfYear = (jm <= 6 ? (jm - 1) * 31 : 186 + (jm - 7) * 30) + jd - 1;
+  const result = new Date(newYear.getTime() + dayOfYear * 86400000);
+  const iso = `${result.getUTCFullYear()}-${String(result.getUTCMonth()+1).padStart(2,'0')}-${String(result.getUTCDate()).padStart(2,'0')}`;
+  const check = jalaliParts(iso);
+  return check?.year === jy && check.month === jm && check.day === jd ? iso : '';
+};
+const monthStart = () => { const p = jalaliParts(today()); return p ? jalaliInputToIso(`${p.year}/${p.month}/01`) : `${today().slice(0, 7)}-01`; };
 const number = (value) => Math.max(0, Number(value) || 0);
 
 const emptyOrder = () => ({
   order_number: '', order_date: today(), order_time: new Date().toTimeString().slice(0, 5),
   fare: '', invoice_amount: '', direct_received: '', direct_type: 'cash', office_pos: '',
-  personal_purchase: '', customer_change: '', other_expense: '', status: 'settled', notes: ''
+  personal_purchase: '', personal_purchase_in_pos: false, status: 'settled', notes: ''
 });
 const expenseCategories = { fuel: 'بنزین', oil: 'روغن', repair: 'تعمیرات', parts: 'قطعات', other: 'سایر' };
 const emptyExpense = () => ({ expense_date: today(), category: 'fuel', amount: '', description: '' });
@@ -48,6 +83,18 @@ function Icon({ name, size = 18 }) {
     trash: <><path d="M4 7h16M10 11v6M14 11v6M6 7l1 14h10l1-14M9 7V4h6v3"/></>
   };
   return <svg {...common}>{paths[name] || paths.overview}</svg>;
+}
+
+function JalaliDateInput({ value, onChange, required = false, label }) {
+  const [draft, setDraft] = useState(jalaliInputValue(value));
+  useEffect(() => { setDraft(jalaliInputValue(value)); }, [value]);
+  return <input type="text" inputMode="numeric" dir="ltr" className="jalali-date-input" aria-label={label || 'تاریخ شمسی'} placeholder="۱۴۰۵/۰۹/۱۰" value={draft} required={required} onChange={(event) => {
+    const next = normalizeDigits(event.target.value).replace(/[^0-9/.-]/g, '');
+    setDraft(next);
+    const iso = jalaliInputToIso(next);
+    if (iso) onChange(iso);
+    else if (!next) onChange('');
+  }} onBlur={() => { if (value) setDraft(jalaliInputValue(value)); else setDraft(''); }} />;
 }
 
 export default function Dashboard({ user, onSignOut }) {
@@ -102,19 +149,19 @@ export default function Dashboard({ user, onSignOut }) {
     const active = periodOrders.filter((o) => o.status !== 'cancelled');
     const sum = (key) => active.reduce((total, o) => total + number(o[key]), 0);
     const fare = sum('fare');
-    return { count: active.length, invoices: sum('invoice_amount'), fare, commission: fare * .2, direct: sum('cash_received') + sum('card_transfer'), pos: sum('office_pos') };
+    return { count: active.length, invoices: sum('invoice_amount'), fare, commission: fare * .2, direct: sum('cash_received') + sum('card_transfer'), pos: sum('office_pos'), personalPurchase: sum('personal_purchase'), personalPurchaseAdditional: active.filter((o) => !o.personal_purchase_in_pos).reduce((total, o) => total + number(o.personal_purchase), 0) };
   }, [periodOrders]);
 
   function resetOrderForm() { setOrderForm(emptyOrder()); setEditingOrder(null); setShowOrderForm(false); }
   function startEditOrder(order) {
     setEditingOrder(order.id);
-    setOrderForm({ ...emptyOrder(), ...order, direct_received: String(number(order.cash_received) + number(order.card_transfer)), direct_type: number(order.card_transfer) > 0 ? 'card' : 'cash', fare: String(order.fare ?? ''), invoice_amount: String(order.invoice_amount ?? ''), office_pos: String(order.office_pos ?? ''), personal_purchase: String(order.personal_purchase ?? ''), customer_change: String(order.customer_change ?? ''), other_expense: String(order.other_expense ?? '') });
+    setOrderForm({ ...emptyOrder(), ...order, direct_received: String(number(order.cash_received) + number(order.card_transfer)), direct_type: number(order.card_transfer) > 0 ? 'card' : 'cash', fare: String(order.fare ?? ''), invoice_amount: String(order.invoice_amount ?? ''), office_pos: String(order.office_pos ?? ''), personal_purchase: String(order.personal_purchase ?? ''), personal_purchase_in_pos: Boolean(order.personal_purchase_in_pos) });
     setShowOrderForm(true); setTab('orders'); window.scrollTo({ top: 0, behavior: 'smooth' });
   }
   async function saveOrder(event) {
     event.preventDefault(); setBusy(true); setError(''); setNotice('');
     try {
-      const payload = { user_id: user.id, order_number: normalizeDigits(orderForm.order_number).trim(), order_date: orderForm.order_date, order_time: orderForm.order_time || null, fare: number(normalizeDigits(orderForm.fare)), invoice_amount: number(normalizeDigits(orderForm.invoice_amount)), cash_received: orderForm.direct_type === 'cash' ? number(normalizeDigits(orderForm.direct_received)) : 0, card_transfer: orderForm.direct_type === 'card' ? number(normalizeDigits(orderForm.direct_received)) : 0, office_pos: number(normalizeDigits(orderForm.office_pos)), personal_purchase: number(normalizeDigits(orderForm.personal_purchase)), customer_change: number(normalizeDigits(orderForm.customer_change)), other_expense: number(normalizeDigits(orderForm.other_expense)), status: orderForm.status, notes: orderForm.notes.trim() };
+      const payload = { user_id: user.id, order_number: normalizeDigits(orderForm.order_number).trim(), order_date: orderForm.order_date, order_time: orderForm.order_time || null, fare: number(normalizeDigits(orderForm.fare)), invoice_amount: number(normalizeDigits(orderForm.invoice_amount)), cash_received: orderForm.direct_type === 'cash' ? number(normalizeDigits(orderForm.direct_received)) : 0, card_transfer: orderForm.direct_type === 'card' ? number(normalizeDigits(orderForm.direct_received)) : 0, office_pos: number(normalizeDigits(orderForm.office_pos)), personal_purchase: number(normalizeDigits(orderForm.personal_purchase)), personal_purchase_in_pos: Boolean(orderForm.personal_purchase_in_pos), status: orderForm.status, notes: orderForm.notes.trim() };
       const result = editingOrder ? await supabase.from('orders').update(payload).eq('id', editingOrder).eq('user_id', user.id) : await supabase.from('orders').insert(payload);
       if (result.error) throw result.error;
       setNotice(editingOrder ? 'سفارش ویرایش شد.' : 'سفارش ثبت شد.'); resetOrderForm(); await loadData();
@@ -163,17 +210,20 @@ export default function Dashboard({ user, onSignOut }) {
   }
 
   function exportOrders() {
-    csvDownload('courier-orders.csv', [['شماره سفارش','تاریخ','ساعت','کرایه','فاکتور','نقد دریافتی','کارت به کارت','پوز دفتر','خرید شخصی','پول خرد مشتری','هزینه دیگر','وضعیت','یادداشت'], ...orders.map((o) => [o.order_number,o.order_date,o.order_time,o.fare,o.invoice_amount,o.cash_received,o.card_transfer,o.office_pos,o.personal_purchase,o.customer_change,o.other_expense,o.status,o.notes])]);
+    csvDownload('courier-orders.csv', [['شماره سفارش','تاریخ','ساعت','کرایه','فاکتور','نقد دریافتی','کارت به کارت','پوز دفتر','بازپرداخت خرید شخصی','وضعیت','یادداشت'], ...orders.map((o) => [o.order_number,jalaliDate(o.order_date),o.order_time,o.fare,o.invoice_amount,o.cash_received,o.card_transfer,o.office_pos,o.personal_purchase,o.status,o.notes])]);
   }
   function exportExpenses() {
-    csvDownload('motorcycle-expenses.csv', [['تاریخ','دسته','مبلغ','شرح'], ...expenses.map((e) => [e.expense_date,expenseCategories[e.category] || e.category,e.amount,e.description])]);
+    csvDownload('motorcycle-expenses.csv', [['تاریخ','دسته','مبلغ','شرح'], ...expenses.map((e) => [jalaliDate(e.expense_date),expenseCategories[e.category] || e.category,e.amount,e.description])]);
   }
 
   const periodSettlements = settlements.filter((s) => (!fromDate || s.period_end >= fromDate) && (!toDate || s.period_start <= toDate));
   const actualOfficePaid = periodSettlements.reduce((sum, s) => sum + number(s.office_transfer_received), 0);
   const commissionActuallyPaid = periodSettlements.reduce((sum, s) => sum + number(s.commission_paid), 0);
-  const accountDifference = actualOfficePaid - stats.pos;
-  const officeBalance = Math.max(0, stats.pos - actualOfficePaid);
+  // Add personal purchases to the office receivable only when they were NOT included in the POS total.
+  // The commission base remains fare only, so personal purchases never receive commission.
+  const expectedOfficeSettlement = stats.pos + stats.personalPurchaseAdditional;
+  const accountDifference = actualOfficePaid - expectedOfficeSettlement;
+  const officeBalance = Math.max(0, expectedOfficeSettlement - actualOfficePaid);
   const nav = [
     ['overview', 'داشبورد', 'overview'], ['orders', 'سفارش‌ها', 'orders'],
     ['motorcycle', 'موتور', 'motorcycle'], ['accounts', 'حساب‌وکتاب', 'accounts']
@@ -192,14 +242,14 @@ export default function Dashboard({ user, onSignOut }) {
       <section className="page-content" key={tab} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
         <div className="page-heading">
           <div><p className="eyebrow">COURIER WORKSPACE</p><h1>{nav.find(([id]) => id === tab)?.[1]}</h1><p className="muted">اطلاعات مالی و کاری خودت رو مدیریت کن.</p></div>
-          <span className="muted refresh-hint">برای تازه‌سازی، صفحه را از بالا به پایین بکش</span>
+          <button type="button" className="refresh-icon-button" aria-label="تازه‌سازی اطلاعات" title="تازه‌سازی اطلاعات" disabled={loading} onClick={loadData}><Icon name="refresh" size={16}/></button>
         </div>
         {error && <div className="alert error" role="alert">{error}</div>}
         {notice && <div className="alert success" role="status">{notice}</div>}
         {loading && <div className="panel loading-panel"><span className="loading-dot"/>در حال دریافت اطلاعات...</div>}
 
         {!loading && tab === 'overview' && <>
-          <div className="filter-row panel"><label>از تاریخ<input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)}/></label><label>تا تاریخ<input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)}/></label></div>
+          <div className="filter-row panel"><label>از تاریخ<JalaliDateInput label="از تاریخ شمسی" value={fromDate} onChange={setFromDate}/></label><label>تا تاریخ<JalaliDateInput label="تا تاریخ شمسی" value={toDate} onChange={setToDate}/></label></div>
           <div className="stats-grid">
             <Stat label="تعداد سفارش" value={money(stats.count)} unit="مورد"/><Stat label="مجموع فاکتور مغازه" value={money(stats.invoices)}/><Stat label="مجموع کرایه" value={money(stats.fare)} featured/><Stat label="کمیسیون ۲۰٪" value={money(stats.commission)}/><Stat label="دریافتی مستقیم" value={money(stats.direct)}/><Stat label="پوز دفتر" value={money(stats.pos)}/>
           </div>
@@ -209,36 +259,35 @@ export default function Dashboard({ user, onSignOut }) {
 
         {!loading && tab === 'orders' && <>
           <div className="toolbar panel"><input aria-label="جست‌وجوی سفارش" placeholder="جست‌وجوی شماره سفارش یا یادداشت..." value={search} onChange={(e) => setSearch(e.target.value)}/><button className="primary-button" onClick={() => { if (showOrderForm) resetOrderForm(); else { setOrderForm(emptyOrder()); setEditingOrder(null); setShowOrderForm(true); } }}><Icon name={showOrderForm ? 'close' : 'plus'}/>{showOrderForm ? 'بستن فرم' : 'ثبت سفارش'}</button><ExportMenu onCsv={exportOrders} onPdf={printPage} /></div>
-          <div className="filter-row panel"><label>از تاریخ<input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)}/></label><label>تا تاریخ<input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)}/></label></div>
+          <div className="filter-row panel"><label>از تاریخ<JalaliDateInput label="از تاریخ شمسی" value={fromDate} onChange={setFromDate}/></label><label>تا تاریخ<JalaliDateInput label="تا تاریخ شمسی" value={toDate} onChange={setToDate}/></label></div>
           <div className={`form-reveal ${showOrderForm ? 'is-open' : ''}`}><form className="panel data-form" onSubmit={saveOrder}>
             <div className="section-heading"><h2>{editingOrder ? 'ویرایش سفارش' : 'سفارش جدید'}</h2><button type="button" className="icon-button" aria-label="بستن فرم" onClick={resetOrderForm}><Icon name="close"/></button></div>
             <div className="form-grid">
               <Field label="شماره سفارش"><input value={orderForm.order_number} onChange={(e) => setOrderForm({...orderForm,order_number:normalizeDigits(e.target.value)})} required/></Field>
-              <Field label="تاریخ"><input type="date" value={orderForm.order_date} onChange={(e) => setOrderForm({...orderForm,order_date:e.target.value})} required/></Field>
+              <Field label="تاریخ"><JalaliDateInput label="تاریخ سفارش شمسی" value={orderForm.order_date} onChange={(value) => setOrderForm({...orderForm,order_date:value})} required/></Field>
               <Field label="ساعت"><input type="time" value={orderForm.order_time || ''} onChange={(e) => setOrderForm({...orderForm,order_time:e.target.value})}/></Field>
               <Field label="کرایه پیک" currency><input type="text" inputMode="numeric" value={orderForm.fare} onChange={(e) => setOrderForm({...orderForm,fare:normalizeDigits(e.target.value)})} required/></Field>
               <Field label="مبلغ فاکتور مغازه" currency><input type="text" inputMode="numeric" value={orderForm.invoice_amount} onChange={(e) => setOrderForm({...orderForm,invoice_amount:normalizeDigits(e.target.value)})}/></Field>
               <Field label="مبلغ دریافتی مستقیم" currency><input type="text" inputMode="numeric" value={orderForm.direct_received} onChange={(e) => setOrderForm({...orderForm,direct_received:normalizeDigits(e.target.value)})}/></Field>
               <Field label="نوع دریافت مستقیم"><select value={orderForm.direct_type} onChange={(e) => setOrderForm({...orderForm,direct_type:e.target.value})}><option value="cash">نقدی</option><option value="card">کارت‌به‌کارت</option></select></Field>
-              <Field label="پوز دفتر" currency><input type="text" inputMode="numeric" value={orderForm.office_pos} onChange={(e) => setOrderForm({...orderForm,office_pos:normalizeDigits(e.target.value)})}/></Field>
-              <Field label="خرید شخصی" currency><input type="text" inputMode="numeric" value={orderForm.personal_purchase} onChange={(e) => setOrderForm({...orderForm,personal_purchase:normalizeDigits(e.target.value)})}/></Field>
-              <Field label="پول خرد پرداختی به مشتری" currency><input type="text" inputMode="numeric" value={orderForm.customer_change} onChange={(e) => setOrderForm({...orderForm,customer_change:normalizeDigits(e.target.value)})}/></Field>
-              <Field label="هزینه دیگر" currency><input type="text" inputMode="numeric" value={orderForm.other_expense} onChange={(e) => setOrderForm({...orderForm,other_expense:normalizeDigits(e.target.value)})}/></Field>
+              <Field label="کل مبلغ پوز دفتر (فاکتور، کرایه و در صورت وجود خرید شخصی)" currency><input type="text" inputMode="numeric" value={orderForm.office_pos} onChange={(e) => setOrderForm({...orderForm,office_pos:normalizeDigits(e.target.value)})}/></Field>
+              <Field label="خرید شخصی از جیب (بازپرداخت کامل، بدون کمیسیون)" currency><input type="text" inputMode="numeric" value={orderForm.personal_purchase} onChange={(e) => setOrderForm({...orderForm,personal_purchase:normalizeDigits(e.target.value)})}/></Field>
+              <label className="checkbox-field"><input type="checkbox" checked={Boolean(orderForm.personal_purchase_in_pos)} onChange={(e) => setOrderForm({...orderForm,personal_purchase_in_pos:e.target.checked})}/> مبلغ خرید شخصی داخل مبلغ پوز دفتر ثبت شده است</label>
               <Field label="وضعیت"><select value={orderForm.status} onChange={(e) => setOrderForm({...orderForm,status:e.target.value})}><option value="pending">در انتظار تسویه</option><option value="settled">تسویه‌شده</option><option value="cancelled">لغوشده</option></select></Field>
               <Field label="یادداشت"><input value={orderForm.notes} onChange={(e) => setOrderForm({...orderForm,notes:e.target.value})}/></Field>
             </div>
-            <p className="muted footnote">دریافتی مستقیم فقط یکی از دو نوع نقدی یا کارت‌به‌کارت است. پوز دفتر ممکن است شامل فاکتور و کرایه باهم باشد.</p>
+            <p className="muted footnote">دریافتی مستقیم فقط یکی از دو نوع نقدی یا کارت‌به‌کارت است. مبلغ پوز دفتر می‌تواند شامل فاکتور، کرایه و خرید شخصی باشد. مبلغ «خرید شخصی» جداگانه مشخص می‌شود تا بازپرداخت کامل آن بدون کمیسیون محاسبه شود؛ اگر داخل مبلغ پوز باشد دوباره به مجموع پوز اضافه نمی‌شود.</p>
             <div className="form-actions"><button className="primary-button" disabled={busy}>{busy ? 'در حال ذخیره...' : 'ذخیره سفارش'}</button><button type="button" className="ghost-button" onClick={resetOrderForm}>لغو و بستن</button></div>
           </form></div>
           <section className="panel"><div className="section-heading"><h2>فهرست سفارش‌ها</h2><span className="muted">{money(filteredOrders.length)} مورد</span></div><OrderTable orders={filteredOrders} onEdit={startEditOrder} onDelete={deleteOrder}/></section>
         </>}
 
         {!loading && tab === 'motorcycle' && <>
-          <div className="stats-grid"><Stat label="هزینه موتور در بازه" value={money(periodExpenses.reduce((sum, e) => sum + number(e.amount), 0))} featured/></div>
+          <div className="stats-grid"><Stat label={`هزینه موتور در بازه ${jalaliDate(fromDate)} تا ${jalaliDate(toDate)}`} value={money(periodExpenses.reduce((sum, e) => sum + number(e.amount), 0))} featured/></div>
           <div className="toolbar panel"><button className="primary-button" onClick={() => { if (showExpenseForm) resetExpenseForm(); else { setExpenseForm(emptyExpense()); setEditingExpense(null); setShowExpenseForm(true); } }}><Icon name={showExpenseForm ? 'close' : 'plus'}/>{showExpenseForm ? 'بستن فرم' : 'ثبت هزینه موتور'}</button><ExportMenu onCsv={exportExpenses} onPdf={printPage} /></div>
           <div className={`form-reveal ${showExpenseForm ? 'is-open' : ''}`}><form className="panel data-form" onSubmit={saveExpense}>
             <div className="section-heading"><h2>{editingExpense ? 'ویرایش هزینه' : 'هزینه جدید'}</h2><button type="button" className="icon-button" aria-label="بستن فرم" onClick={resetExpenseForm}><Icon name="close"/></button></div>
-            <div className="form-grid"><Field label="تاریخ"><input type="date" value={expenseForm.expense_date} onChange={(e) => setExpenseForm({...expenseForm,expense_date:e.target.value})} required/></Field><Field label="دسته‌بندی"><select value={expenseForm.category} onChange={(e) => setExpenseForm({...expenseForm,category:e.target.value})}>{Object.entries(expenseCategories).map(([key,label]) => <option key={key} value={key}>{label}</option>)}</select></Field><Field label="مبلغ" currency><input type="text" inputMode="numeric" value={expenseForm.amount} onChange={(e) => setExpenseForm({...expenseForm,amount:normalizeDigits(e.target.value)})} required/></Field><Field label="شرح هزینه"><input value={expenseForm.description} onChange={(e) => setExpenseForm({...expenseForm,description:e.target.value})} placeholder="مثلاً روغن موتور"/></Field></div>
+            <div className="form-grid"><Field label="تاریخ"><JalaliDateInput label="تاریخ هزینه شمسی" value={expenseForm.expense_date} onChange={(value) => setExpenseForm({...expenseForm,expense_date:value})} required/></Field><Field label="دسته‌بندی"><select value={expenseForm.category} onChange={(e) => setExpenseForm({...expenseForm,category:e.target.value})}>{Object.entries(expenseCategories).map(([key,label]) => <option key={key} value={key}>{label}</option>)}</select></Field><Field label="مبلغ" currency><input type="text" inputMode="numeric" value={expenseForm.amount} onChange={(e) => setExpenseForm({...expenseForm,amount:normalizeDigits(e.target.value)})} required/></Field><Field label="شرح هزینه"><input value={expenseForm.description} onChange={(e) => setExpenseForm({...expenseForm,description:e.target.value})} placeholder="مثلاً روغن موتور"/></Field></div>
             <div className="form-actions"><button className="primary-button" disabled={busy}>{busy ? 'در حال ذخیره...' : 'ذخیره هزینه'}</button><button type="button" className="ghost-button" onClick={resetExpenseForm}>لغو و بستن</button></div>
           </form></div>
           <section className="panel"><h2>سوابق هزینه موتور</h2>{expenses.length === 0 ? <Empty text="هنوز هزینه‌ای ثبت نشده."/> : <div className="table-wrap"><table><thead><tr><th>تاریخ</th><th>دسته</th><th>مبلغ</th><th>شرح</th><th>عملیات</th></tr></thead><tbody>{expenses.map((e) => <tr key={e.id}><td>{jalaliDate(e.expense_date)}</td><td>{expenseCategories[e.category] || e.category}</td><td>{money(e.amount)}</td><td>{e.description || '—'}</td><td><div className="row-actions"><button className="text-button" onClick={() => startEditExpense(e)}><Icon name="edit"/> ویرایش</button><button className="text-button danger-text" onClick={() => deleteExpense(e)}><Icon name="trash"/> حذف</button></div></td></tr>)}</tbody></table></div>}</section>
@@ -248,15 +297,15 @@ export default function Dashboard({ user, onSignOut }) {
           <div className="toolbar panel"><div><h2>تسویه‌ها و گزارش مالی</h2><p className="muted">سوابق تسویه با دفتر و جمع‌بندی عملکردت</p></div><button className="primary-button" onClick={() => { if (showSettlementForm) { setSettlementForm(emptySettlement()); setShowSettlementForm(false); } else { setSettlementForm(emptySettlement()); setShowSettlementForm(true); } }}><Icon name={showSettlementForm ? 'close' : 'plus'}/>{showSettlementForm ? 'بستن فرم' : 'ثبت تسویه'}</button></div>
           <div className={`form-reveal ${showSettlementForm ? 'is-open' : ''}`}><form className="panel data-form" onSubmit={saveSettlement}>
             <div className="section-heading"><h2>ثبت تسویه با دفتر</h2><button type="button" className="icon-button" aria-label="بستن فرم" onClick={() => { setSettlementForm(emptySettlement()); setShowSettlementForm(false); }}><Icon name="close"/></button></div>
-            <div className="form-grid"><Field label="شروع دوره"><input type="date" required value={settlementForm.period_start} onChange={(e) => setSettlementForm({...settlementForm,period_start:e.target.value})}/></Field><Field label="پایان دوره"><input type="date" required value={settlementForm.period_end} onChange={(e) => setSettlementForm({...settlementForm,period_end:e.target.value})}/></Field><Field label="واریزی دفتر به تو" currency><input type="text" inputMode="numeric" required value={settlementForm.office_transfer_received} onChange={(e) => setSettlementForm({...settlementForm,office_transfer_received:normalizeDigits(e.target.value)})}/></Field><Field label="پول نقد تحویل‌داده‌شده به دفتر" currency><input type="text" inputMode="numeric" required value={settlementForm.cash_handed_over} onChange={(e) => setSettlementForm({...settlementForm,cash_handed_over:normalizeDigits(e.target.value)})}/></Field><Field label="کمیسیون پرداخت‌شده" currency><input type="text" inputMode="numeric" required value={settlementForm.commission_paid} onChange={(e) => setSettlementForm({...settlementForm,commission_paid:normalizeDigits(e.target.value)})}/></Field><Field label="یادداشت"><input value={settlementForm.notes} onChange={(e) => setSettlementForm({...settlementForm,notes:e.target.value})}/></Field></div>
+            <div className="form-grid"><Field label="شروع دوره"><JalaliDateInput label="شروع دوره شمسی" required value={settlementForm.period_start} onChange={(value) => setSettlementForm({...settlementForm,period_start:value})}/></Field><Field label="پایان دوره"><JalaliDateInput label="پایان دوره شمسی" required value={settlementForm.period_end} onChange={(value) => setSettlementForm({...settlementForm,period_end:value})}/></Field><Field label="واریزی دفتر به تو" currency><input type="text" inputMode="numeric" required value={settlementForm.office_transfer_received} onChange={(e) => setSettlementForm({...settlementForm,office_transfer_received:normalizeDigits(e.target.value)})}/></Field><Field label="پول نقد تحویل‌داده‌شده به دفتر" currency><input type="text" inputMode="numeric" required value={settlementForm.cash_handed_over} onChange={(e) => setSettlementForm({...settlementForm,cash_handed_over:normalizeDigits(e.target.value)})}/></Field><Field label="کمیسیون پرداخت‌شده" currency><input type="text" inputMode="numeric" required value={settlementForm.commission_paid} onChange={(e) => setSettlementForm({...settlementForm,commission_paid:normalizeDigits(e.target.value)})}/></Field><Field label="یادداشت"><input value={settlementForm.notes} onChange={(e) => setSettlementForm({...settlementForm,notes:e.target.value})}/></Field></div>
             <div className="form-actions"><button className="primary-button" disabled={busy}>{busy ? 'در حال ذخیره...' : 'ثبت تسویه'}</button><button type="button" className="ghost-button" onClick={() => { setSettlementForm(emptySettlement()); setShowSettlementForm(false); }}>لغو و بستن</button></div>
           </form></div>
-          <section className="panel"><h2>گزارش بازه انتخاب‌شده</h2><div className="filter-row report-filters"><label>از تاریخ<input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)}/></label><label>تا تاریخ<input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)}/></label></div><div className="stats-grid"><Stat label="تعداد سفارش" value={money(stats.count)} unit="مورد"/><Stat label="مجموع فاکتور مغازه" value={money(stats.invoices)}/><Stat label="مجموع کرایه" value={money(stats.fare)} featured/><Stat label="کمیسیون ۲۰٪" value={money(stats.commission)}/><Stat label="دریافتی مستقیم" value={money(stats.direct)}/><Stat label="مجموع پوز دفتر" value={money(stats.pos)} featured/><Stat label="واریزی واقعی دفتر" value={money(actualOfficePaid)}/><Stat label="کمیسیون پرداخت‌شده" value={money(commissionActuallyPaid)}/><Stat label="مانده دفتر" value={money(officeBalance)} featured/><Stat label="اختلاف پرداخت واقعی با مبلغ پوز" value={money(accountDifference)}/></div><div className="toolbar export-toolbar"><ExportMenu onCsv={exportOrders} onPdf={printPage} label="خروجی سفارش‌ها"/><ExportMenu onCsv={exportExpenses} onPdf={printPage} label="خروجی هزینه‌ها"/></div></section>
+          <section className="panel"><h2>گزارش بازه انتخاب‌شده</h2><div className="filter-row report-filters"><label>از تاریخ<JalaliDateInput label="از تاریخ شمسی" value={fromDate} onChange={setFromDate}/></label><label>تا تاریخ<JalaliDateInput label="تا تاریخ شمسی" value={toDate} onChange={setToDate}/></label></div><div className="stats-grid"><Stat label="تعداد سفارش" value={money(stats.count)} unit="مورد"/><Stat label="مجموع فاکتور مغازه" value={money(stats.invoices)}/><Stat label="مجموع کرایه" value={money(stats.fare)} featured/><Stat label="کمیسیون ۲۰٪" value={money(stats.commission)}/><Stat label="دریافتی مستقیم" value={money(stats.direct)}/><Stat label="مجموع پوز دفتر" value={money(stats.pos)}/><Stat label="مجموع خرید شخصی از جیب (بدون کمیسیون)" value={money(stats.personalPurchase)}/><Stat label="جمع طلب از دفتر (پوز + خرید خارج از پوز)" value={money(expectedOfficeSettlement)} featured/><Stat label="واریزی واقعی دفتر" value={money(actualOfficePaid)}/><Stat label="کمیسیون پرداخت‌شده" value={money(commissionActuallyPaid)}/><Stat label="مانده دفتر" value={money(officeBalance)} featured/><Stat label="اختلاف پرداخت واقعی با طلب دفتر" value={money(accountDifference)}/></div><div className="toolbar export-toolbar"><ExportMenu onCsv={exportOrders} onPdf={printPage} label="خروجی سفارش‌ها"/><ExportMenu onCsv={exportExpenses} onPdf={printPage} label="خروجی هزینه‌ها"/></div></section>
           <section className="panel"><h2>تفکیک هزینه‌های موتور</h2>{Object.entries(expenseCategories).map(([key,label]) => { const total = periodExpenses.filter((e) => e.category === key).reduce((sum,e) => sum + number(e.amount),0); return <div className="report-line" key={key}><span>{label}</span><strong>{money(total)} تومان</strong></div>; })}</section>
-          <section className="panel"><h2>تاریخچه تسویه‌ها</h2>{settlements.length === 0 ? <Empty text="هنوز تسویه‌ای ثبت نشده."/> : <div className="table-wrap"><table><thead><tr><th>شروع</th><th>پایان</th><th>واریزی دفتر</th><th>نقد تحویلی</th><th>کمیسیون پرداختی</th><th>یادداشت</th></tr></thead><tbody>{settlements.map((s) => <tr key={s.id}><td>{jalaliDate(s.period_start)}</td><td>{jalaliDate(s.period_end)}</td><td>{money(s.office_transfer_received)}</td><td>{money(s.cash_handed_over)}</td><td>{money(s.commission_paid)}</td><td>{s.notes || '—'}</td></tr>)}</tbody></table></div>}<p className="muted footnote">مبلغ مورد انتظار از دفتر برابر مجموع پوز دفتر است؛ مانده دفتر = مجموع پوز − واریزی‌های ثبت‌شده دفتر. دریافتی مستقیم نقدی/کارت‌به‌کارت و هزینه موتور وارد این محاسبه نمی‌شوند. کمیسیون ۲۰٪ جداگانه محاسبه و پرداخت می‌شود.</p></section>
+          <section className="panel"><h2>تاریخچه تسویه‌ها</h2>{settlements.length === 0 ? <Empty text="هنوز تسویه‌ای ثبت نشده."/> : <div className="table-wrap"><table><thead><tr><th>شروع</th><th>پایان</th><th>واریزی دفتر</th><th>نقد تحویلی</th><th>کمیسیون پرداختی</th><th>یادداشت</th></tr></thead><tbody>{settlements.map((s) => <tr key={s.id}><td>{jalaliDate(s.period_start)}</td><td>{jalaliDate(s.period_end)}</td><td>{money(s.office_transfer_received)}</td><td>{money(s.cash_handed_over)}</td><td>{money(s.commission_paid)}</td><td>{s.notes || '—'}</td></tr>)}</tbody></table></div>}<p className="muted footnote">مبلغ خرید شخصی که از جیب تو پرداخت شده جداگانه برای بازپرداخت کامل و بدون کمیسیون نمایش داده می‌شود؛ کمیسیون ۲۰٪ فقط از کرایه محاسبه می‌شود. اگر گزینهٔ «داخل مبلغ پوز» فعال باشد، مبلغ خرید در مجموع پوز حساب شده و دوباره اضافه نمی‌شود؛ در غیر این صورت مبلغ خرید شخصی جداگانه به طلب دفتر اضافه می‌شود. مانده دفتر = مجموع پوز − واریزی‌های ثبت‌شده. دریافتی مستقیم و هزینه موتور در این محاسبه وارد نمی‌شوند.</p></section>
         </>}
       </section>
-      <footer className="app-footer">Courier Ledger · اطلاعات حساب شخصی تو</footer>
+      <footer className="app-footer">Courier Ledger · نسخه ۳ · اطلاعات حساب شخصی تو</footer>
     </main>
   );
 }
