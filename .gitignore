@@ -140,3 +140,9 @@ dist/
 .env
 .env.*
 !.env.example
+
+# لاگ‌های PCAPdroid/HAR شامل کوکی نشست اپ دفتر است؛ هرگز commit نشود
+*.har
+*.pcap
+*.pcapng
+tn

@@ -11,6 +11,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -35,15 +36,16 @@ jobs:
       - name: Set increasing Android version
         run: |
           python3 - <<'PYCODE'
-          import os, re
+          import json, os, re
           from pathlib import Path
           gradle = Path('android/app/build.gradle')
           source = gradle.read_text()
           run_number = os.environ['GITHUB_RUN_NUMBER']
+          app_version = json.load(open('package.json'))['version']
           source, count = re.subn(r'versionCode\s+\d+', f'versionCode {run_number}', source, count=1)
           if count != 1:
               raise SystemExit('Could not update Android versionCode')
-          source = re.sub(r'versionName\s+"[^"]+"', f'versionName "3.0.{run_number}"', source, count=1)
+          source = re.sub(r'versionName\s+"[^"]+"', f'versionName "{app_version}.{run_number}"', source, count=1)
           gradle.write_text(source)
           PYCODE
       - run: chmod +x gradlew && ./gradlew assembleDebug
