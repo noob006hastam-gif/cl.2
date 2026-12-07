@@ -57,9 +57,9 @@ function ImportRow({ row, open, onToggleOpen, onChange }) {
             {row.source_status !== '' && <span className="badge badge-muted">کد {row.source_status}</span>}
           </span>
           <span className="imp-fare"><Num>{money(toAmount(row.fare))}</Num><small>تومان</small></span>
-          {row.cash_autofilled && (
+          {row.pos_autofilled && (
             <span className="imp-hint">
-              نقد دفتر <Num>{money(row.office_cash)}</Num> = فاکتور <Num>{money(toAmount(row.invoice_amount))}</Num> + کرایه <Num>{money(toAmount(row.cash_received))}</Num>
+              {row.invoice_from_office ? 'فاکتور (نقد دفتر)' : 'فاکتور'} <Num>{money(toAmount(row.invoice_amount))}</Num> · پوز دفتر = فاکتور + کرایه <Num>{money(toAmount(row.office_pos))}</Num>
             </span>
           )}
         </button>
@@ -74,9 +74,9 @@ function ImportRow({ row, open, onToggleOpen, onChange }) {
           {AMOUNT_FIELDS.map(([key, label]) => (
             <Field key={key} label={label}><MoneyInput value={row[key]} onChange={(v) => onChange({ [key]: v })} /></Field>
           ))}
-          {row.cash_autofilled && (
+          {row.pos_autofilled && (
             <div className="imp-assist">
-              <span>دفتر برای این سفارش <Num>{money(row.office_cash)}</Num> نقد ثبت کرده (فاکتور + کرایه)؛ «فاکتور» و «نقدی» خودکار از روی آن پر شد. اگر مشتری کارت زده یا مبلغ فرق دارد، اصلاحش کن.</span>
+              <span>این سفارش فاکتور دارد؛ «فاکتور مغازه» از نقد دفتر و «پوز دفتر» = فاکتور + کرایه خودکار پر شد (معمولاً این‌طور با پوز دفتر کشیده می‌شود). اگر فرق داشت اصلاحش کن. کرایهٔ نقد یا کارت‌به‌کارت را هم خودت وارد کن.</span>
             </div>
           )}
           <Field label="وضعیت" as="div">
@@ -124,7 +124,17 @@ export default function ImportSheet({ existingNumbers, busy, onImport, onClose }
   }
 
   const patch = (orderNumber, changes) =>
-    setRows((prev) => prev.map((r) => (r.order_number === orderNumber ? { ...r, ...changes } : r)));
+    setRows((prev) => prev.map((r) => {
+      if (r.order_number !== orderNumber) return r;
+      const next = { ...r, ...changes };
+      // اگر پوز هنوز همان مقدار خودکار (فاکتور + کرایه) است و کاربر کرایه/فاکتور را عوض کرد، پوز هم هم‌گام می‌شود.
+      const edited = 'fare' in changes || 'invoice_amount' in changes;
+      if (edited && r.pos_autofilled && toAmount(r.office_pos) === toAmount(r.invoice_amount) + toAmount(r.fare)) {
+        const sum = toAmount(next.invoice_amount) + toAmount(next.fare);
+        next.office_pos = sum ? String(sum) : '';
+      }
+      return next;
+    }));
 
   const chosen = useMemo(() => rows.filter((r) => r.selected && !r.duplicate), [rows]);
   const statusCodes = useMemo(() => {

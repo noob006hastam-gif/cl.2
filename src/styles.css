@@ -233,6 +233,8 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 6px 0; }
 .equation dt small { color: var(--muted); }
 .equation dd { margin: 0; font-weight: 800; font-size: 1.05rem; }
 .equation .minus dt::before { content: "− "; color: var(--muted); }
+.equation .plus dt::before { content: "+ "; color: var(--muted); }
+.recon-sub { font-size: .8rem; margin-top: 6px; line-height: 1.7; }
 .equation .result { border-bottom: 0; border-top: 2px solid var(--line-strong); margin-top: 4px; padding-top: 12px; }
 .equation .result dt, .equation .result dd { font-weight: 800; font-size: 1.1rem; }
 .result-warn dd { color: var(--warn); }
@@ -315,6 +317,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 6px 0; }
 .settle-notes { font-size: .84rem; }
 .settle-actions { display: flex; align-items: center; gap: 6px; }
 .settle-actions .btn { flex: 1; min-height: 42px; }
+.show-more { margin-top: 12px; }
 .actions-grid { display: flex; flex-wrap: wrap; gap: 10px; }
 
 .empty { display: grid; justify-items: center; text-align: center; gap: 8px; padding: 36px 16px; background: var(--surface); border: 1px dashed var(--line-strong); border-radius: var(--radius); }

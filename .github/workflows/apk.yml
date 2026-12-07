@@ -27,6 +27,10 @@ jobs:
           mkdir -p ~/.android
           echo "$ANDROID_DEBUG_KEYSTORE_BASE64" | base64 --decode > ~/.android/debug.keystore
       - run: npm ci
+      # افزونه‌های بومی فقط برای APK لازم‌اند (Back اندروید، ذخیره/اشتراک فایل). این دستور فقط پوشهٔ کاری Workflow را تغییر می‌دهد؛
+      # package.json و package-lock.json مخزن (و ساخت نسخهٔ وب) دست‌نخورده می‌مانند.
+      - name: Install native Capacitor plugins (APK only)
+        run: npm install --no-audit --no-fund @capacitor/app@^8 @capacitor/filesystem@^8 @capacitor/share@^8
       - run: npm run build
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}

@@ -5,7 +5,8 @@
 //                                 AllKeraye, PeykMoney, OfficeCommission, PayedOfficeCommission }
 //                               (بدنهٔ درخواست: {"PeykID":…,"Date":"1405-09-14"})
 //   POST …/Safir/GetRequest   ← [ {id,cash,total_factor,accepted_date,…}, {tel1,manager}, {description} ]  (به‌ازای هر سفارش)
-//                               cash = فاکتور مغازه + کرایه ← سهم کرایه در «نقدی» و باقی در «فاکتور» پر می‌شود
+//                               cash = مبلغ فاکتور مغازه (فقط فاکتور؛ کرایه جداست و در peyk_price است)
+//   سفارش فاکتوردار ← «پوز دفتر» = فاکتور + کرایه خودکار پر می‌شود (کاربر در پیش‌نمایش اصلاح می‌کند)
 //
 // فقط «بدنهٔ پاسخ» خوانده می‌شود؛ هدرها، کوکی نشست (PHPSESSID) و شمارهٔ تلفن‌ها وارد برنامه نمی‌شوند.
 import { normalizeDigits, toAmount, money } from './format';
@@ -208,17 +209,19 @@ export function parseCapture(raw) {
     const detail = details.get(id);
     const fare = toAmount(item.peyk_price ?? item.peykPrice);
     const factor = toAmount(item.total_factor) || detail?.totalFactor || 0;
-    // «cash» در جزئیات دفتر = فاکتور مغازه + کرایه (تأیید خود کاربر).
-    // پس سهم کرایه همان «نقدیِ دریافتی مستقیم» است و بقیه فاکتور مغازه.
+    // «cash» در جزئیات دفتر = مبلغ فاکتور مغازه (تأیید کاربر)، و کرایه جداست (peyk_price).
+    // پس cash عیناً «فاکتور مغازه» می‌شود و از آن چیزی کم نمی‌شود. «نقدیِ دریافتی مستقیم» (کرایه) را
+    // دفتر نمی‌گوید؛ کاربر خودش در پیش‌نمایش پر می‌کند.
     const officeCash = detail?.cash || 0;
-    const cashFare = officeCash ? Math.min(officeCash, fare) : 0;
-    const invoice = factor || (officeCash > fare ? officeCash - fare : 0);
+    const invoice = officeCash || factor;
+    // سفارش فاکتوردار معمولاً با پوز دفتر کشیده می‌شود؛ پس پوز = فاکتور + کرایه (در پیش‌نمایش قابل اصلاح است).
+    const pos = invoice ? invoice + fare : 0;
     const noteParts = [
       `مبدأ: ${item.from_address || '—'}`,
       `مقصد: ${item.to_address || '—'}`,
       `کد وضعیت منبع: ${item.status ?? '—'}`,
     ];
-    if (officeCash) noteParts.push(`نقد ثبت‌شده در دفتر: ${money(officeCash)} (فاکتور + کرایه)`);
+    if (officeCash) noteParts.push(`فاکتور مغازه (نقد ثبت‌شده در دفتر): ${money(officeCash)}`);
     if (detail?.description) noteParts.push(`توضیح: ${detail.description}`);
 
     rows.push({
@@ -228,13 +231,13 @@ export function parseCapture(raw) {
       date_guessed: source.guessed,
       fare: String(fare || ''),
       invoice_amount: invoice ? String(invoice) : '',
-      cash_received: cashFare ? String(cashFare) : '',
-      card_transfer: '', office_pos: '', personal_purchase: '',
+      cash_received: '', card_transfer: '', office_pos: pos ? String(pos) : '', personal_purchase: '',
       status: 'settled',
       notes: noteParts.join(' | '),
       source_status: item.status === undefined || item.status === null ? '' : String(item.status),
       office_cash: officeCash,       // برای نمایش در پیش‌نمایش؛ ذخیره نمی‌شود
-      cash_autofilled: officeCash > 0,
+      invoice_from_office: officeCash > 0,
+      pos_autofilled: pos > 0,
       has_detail: Boolean(detail),
     });
   }

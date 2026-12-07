@@ -6,6 +6,7 @@ import {
 } from './lib/calc';
 import { EXPENSE_CATEGORIES, money, STATUS_LABELS } from './lib/format';
 import { copyText, printPage, saveCsv, shareText } from './lib/exporter';
+import { AppPlugin, isNativeApp } from './lib/native';
 import { useTheme } from './lib/hooks';
 import { jalaliDate, monthStartIso, periodLabel, periodPresets, todayIso } from './lib/jalali';
 import { useLedger } from './lib/useLedger';
@@ -88,9 +89,31 @@ export default function Dashboard({ user, onSignOut }) {
   const uiRef = useRef({});
   uiRef.current = { sheet: Boolean(sheet), confirm: Boolean(confirmState), tab };
 
-  // دکمهٔ Back اندروید: اول دیالوگ را ببندد، بعد برگردد به داشبورد، بعد (با دو بار زدن) خروج.
-  // (بدون این، Back با فرمِ نیمه‌پر باز، کل برنامه را می‌بست و ورودی‌ها از بین می‌رفت.)
+  // دکمهٔ Back / ژست لبهٔ اندروید: اول دیالوگ را ببندد، بعد برگردد به داشبورد، و برای خروج دو بار لازم باشد.
+  // در APK از رویداد رسمی افزونهٔ App استفاده می‌شود (ترفند تاریخچهٔ مرورگر در WebView نادیده گرفته می‌شد).
+  const lastBack = useRef(0);
   useEffect(() => {
+    const handleBack = () => {
+      const ui = uiRef.current;
+      if (ui.confirm) { settleConfirm(false); return; }
+      if (ui.sheet) { setSheet(null); return; }
+      if (ui.tab !== 'overview') { setTab('overview'); return; }
+      const now = Date.now();
+      if (now - lastBack.current < 2200) { AppPlugin.exitApp().catch(() => {}); return; }
+      lastBack.current = now;
+      notify('info', 'برای خروج، یک بار دیگر Back را بزن.');
+    };
+
+    if (isNativeApp()) {
+      let handle = null;
+      let alive = true;
+      AppPlugin.addListener('backButton', handleBack)
+        .then((h) => { if (alive) handle = h; else h.remove(); })
+        .catch(() => {});
+      return () => { alive = false; handle?.remove(); };
+    }
+
+    // وب (مرورگر): ورودی نگهبان در تاریخچه
     window.history.replaceState({ cl: 'root' }, '');
     window.history.pushState({ cl: 'app' }, '');
     let timer;
@@ -245,7 +268,7 @@ export default function Dashboard({ user, onSignOut }) {
     const result = await saveCsv(`${name}-${stamp}.csv`, rows);
     const messages = {
       download: ['success', 'فایل CSV آماده شد.'],
-      share: ['success', 'فایل برای اشتراک‌گذاری آماده شد.'],
+      share: ['success', 'فایل ساخته شد؛ در منوی اشتراک‌گذاری «ذخیره» یا یک برنامه را انتخاب کن.'],
       copied: ['info', 'ذخیرهٔ فایل ممکن نشد؛ محتوا کپی شد، در یک برنامهٔ یادداشت Paste کن.'],
       failed: ['error', 'ساخت خروجی انجام نشد.'],
     };
@@ -267,9 +290,9 @@ export default function Dashboard({ user, onSignOut }) {
   };
 
   const summaryText = () => {
-    const state = reconciliationState(rec.difference);
-    const line = state.kind === 'balanced' ? 'تراز: کرایه با دریافتی و واریزی دفتر می‌خواند'
-      : state.kind === 'short' ? `کسری کرایه: ${money(state.amount)} تومان` : `اضافه‌دریافت: ${money(state.amount)} تومان`;
+    const state = reconciliationState(rec.claim);
+    const line = state.kind === 'balanced' ? 'تراز: کرایه و خرید شخصی با دریافتی و واریزی دفتر می‌خواند'
+      : state.kind === 'short' ? `طلب از دفتر: ${money(state.amount)} تومان` : `اضافه‌دریافت: ${money(state.amount)} تومان`;
     return [
       `گزارش حساب پیک — ${periodLabel(range.from, range.to)}`,
       `تعداد سفارش: ${stats.count}`,
@@ -277,6 +300,7 @@ export default function Dashboard({ user, onSignOut }) {
       `کمیسیون ۲۰٪: ${money(stats.commission)} تومان`,
       `کارکرد خالص: ${money(stats.net)} تومان`,
       `دریافتی مستقیم: ${money(stats.direct)} تومان (نقد ${money(stats.cash)} + کارت ${money(stats.card)})`,
+      `خرید از جیب پیک: ${money(stats.personalPurchase)} تومان`,
       `واریزی دفتر: ${money(rec.officePaid)} تومان`,
       line,
       `کمیسیون پرداخت‌شده: ${money(rec.commissionPaid)} | مانده: ${money(rec.commissionRemaining)}`,

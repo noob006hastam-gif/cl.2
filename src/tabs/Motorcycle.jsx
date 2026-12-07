@@ -1,8 +1,8 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { EXPENSE_CATEGORIES, money } from '../lib/format';
 import { number } from '../lib/calc';
 import { jalaliDate } from '../lib/jalali';
-import { Empty, Icon, Menu, Num, Stat } from '../components/ui';
+import { Empty, Icon, Menu, Num, ShowMore, Stat } from '../components/ui';
 
 export default function Motorcycle({ periodExpenses, allExpenses, onAdd, onEdit, onDelete, onExport }) {
   const total = useMemo(() => periodExpenses.reduce((sum, e) => sum + number(e.amount), 0), [periodExpenses]);
@@ -12,6 +12,9 @@ export default function Motorcycle({ periodExpenses, allExpenses, onAdd, onEdit,
     return [...map.entries()].sort((a, b) => b[1] - a[1]);
   }, [periodExpenses]);
   const max = byCategory[0]?.[1] || 1;
+  const [showAll, setShowAll] = useState(false);
+  const LIMIT = 10;
+  const shown = showAll ? periodExpenses : periodExpenses.slice(0, LIMIT);
 
   return (
     <div className="stack">
@@ -48,7 +51,7 @@ export default function Motorcycle({ periodExpenses, allExpenses, onAdd, onEdit,
             action={<button type="button" className="btn btn-primary" onClick={onAdd}>ثبت هزینه</button>} />
         ) : (
           <ul className="list">
-            {periodExpenses.map((e) => (
+            {shown.map((e) => (
               <li key={e.id} className="list-item">
                 <button type="button" className="li-main" onClick={() => onEdit(e)}>
                   <span className="li-title">{EXPENSE_CATEGORIES[e.category] || e.category}{e.description ? ` · ${e.description}` : ''}</span>
@@ -60,6 +63,7 @@ export default function Motorcycle({ periodExpenses, allExpenses, onAdd, onEdit,
             ))}
           </ul>
         )}
+        <ShowMore total={periodExpenses.length} limit={LIMIT} expanded={showAll} onToggle={() => setShowAll((v) => !v)} />
       </section>
     </div>
   );

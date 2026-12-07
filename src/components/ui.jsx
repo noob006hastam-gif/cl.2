@@ -307,6 +307,16 @@ export function Empty({ icon = 'orders', title, text, action }) {
   );
 }
 
+/** دکمهٔ «نمایش همه / کمتر» برای فهرست‌های بلند */
+export function ShowMore({ total, limit, expanded, onToggle }) {
+  if (total <= limit) return null;
+  return (
+    <button type="button" className="btn btn-ghost btn-block show-more" onClick={onToggle} aria-expanded={expanded}>
+      {expanded ? 'نمایش کمتر' : `نمایش همه (${total})`}
+    </button>
+  );
+}
+
 export function Skeleton() {
   return (
     <div className="skeleton-stack" aria-busy="true" aria-label="در حال دریافت اطلاعات">

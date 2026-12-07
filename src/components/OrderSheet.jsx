@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { normalizeDigits, nowTime, toAmount } from '../lib/format';
 import { isValidIso, todayIso } from '../lib/jalali';
 import { number } from '../lib/calc';
-import { Field, JalaliDateInput, MoneyInput, Segmented, Sheet, TimeInput, Toggle } from './ui';
+import { Field, JalaliDateInput, MoneyInput, Segmented, Sheet, TimeInput } from './ui';
 
 const amountText = (v) => (number(v) > 0 ? String(Math.round(number(v))) : '');
 
@@ -11,7 +11,7 @@ function initialForm(order) {
     return {
       order_number: '', order_date: todayIso(), order_time: nowTime(), fare: '', invoice_amount: '',
       direct_mode: 'cash', cash_received: '', card_transfer: '', office_pos: '',
-      personal_purchase: '', personal_purchase_in_pos: false, status: 'settled', notes: '',
+      personal_purchase: '', status: 'settled', notes: '',
     };
   }
   const cash = number(order.cash_received);
@@ -28,7 +28,6 @@ function initialForm(order) {
     card_transfer: amountText(card),
     office_pos: amountText(order.office_pos),
     personal_purchase: amountText(order.personal_purchase),
-    personal_purchase_in_pos: Boolean(order.personal_purchase_in_pos),
     status: order.status || 'settled',
     notes: order.notes || '',
   };
@@ -48,7 +47,6 @@ function toPayload(form) {
     card_transfer: form.direct_mode === 'cash' ? 0 : card,
     office_pos: toAmount(form.office_pos),
     personal_purchase: personal,
-    personal_purchase_in_pos: personal > 0 && form.personal_purchase_in_pos,
     status: form.status,
     notes: form.notes.trim(),
   };
@@ -88,8 +86,6 @@ export default function OrderSheet({ order, busy, onSave, onClose }) {
       setTimeout(() => numberRef.current?.focus(), 50);
     }
   }
-
-  const hasPersonal = toAmount(form.personal_purchase) > 0;
 
   return (
     <Sheet
@@ -159,14 +155,9 @@ export default function OrderSheet({ order, busy, onSave, onClose }) {
 
         <fieldset className="group">
           <legend>خرید از جیب پیک</legend>
-          <Field label="مبلغ خریدی که برای مشتری از جیب خودت دادی" hint="دفتر باید این مبلغ را به تو برگرداند.">
+          <Field label="مبلغ خریدی که برای مشتری از جیب خودت دادی" hint="این مبلغ ۱۰۰٪ به «طلب از دفتر» اضافه می‌شود و در پایهٔ کمیسیون نمی‌آید.">
             <MoneyInput value={form.personal_purchase} onChange={(v) => set({ personal_purchase: v })} />
           </Field>
-          {hasPersonal && (
-            <Toggle checked={form.personal_purchase_in_pos} onChange={(v) => set({ personal_purchase_in_pos: v })}>
-              این مبلغ در «کل مبلغ پوز» هم حساب شده است
-            </Toggle>
-          )}
         </fieldset>
 
         <Field label="وضعیت" as="div">

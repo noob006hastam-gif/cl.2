@@ -1,8 +1,9 @@
+import { useState } from 'react';
 import { money } from '../lib/format';
 import { reconciliationState } from '../lib/calc';
 import { jalaliDate, weekdayName } from '../lib/jalali';
 import { isNativeApp } from '../lib/exporter';
-import { Empty, Icon, Menu, Num, Stat } from '../components/ui';
+import { Empty, Icon, Menu, Num, ShowMore, Stat } from '../components/ui';
 import ReconCard from '../components/ReconCard';
 
 function SettlementItem({ s, counted, partial, onFocus, onEdit, onDelete }) {
@@ -33,7 +34,15 @@ export default function Accounts({
   stats, rec, partial, periodSettlements, settlements, daily,
   onAddSettlement, onEditSettlement, onDeleteSettlement, onFocusSettlement, onExport, onCopySummary, onShareSummary, onPrint,
 }) {
+  const [allSettlements, setAllSettlements] = useState(false);
+  const [allDays, setAllDays] = useState(false);
   const counted = new Set(periodSettlements.map((s) => s.id));
+  // تسویه‌هایی که در محاسبهٔ همین بازه‌اند همیشه اول و دیده می‌شوند؛ بقیه فقط تا سقف ۳ مورد.
+  const orderedSettlements = [...settlements].sort((a, b) => Number(counted.has(b.id)) - Number(counted.has(a.id)));
+  const settlementLimit = Math.max(3, counted.size);
+  const shownSettlements = allSettlements ? orderedSettlements : orderedSettlements.slice(0, settlementLimit);
+  const DAY_LIMIT = 7;
+  const shownDays = allDays ? daily : daily.slice(0, DAY_LIMIT);
   const partialIds = new Set(partial.map((s) => s.id));
   const commissionState = reconciliationState(rec.commissionRemaining);
 
@@ -61,7 +70,7 @@ export default function Accounts({
         <header className="card-head"><h2>ریز روزانه</h2><span className="muted">برای مقایسه با کارت‌های روزانهٔ اپ دفتر</span></header>
         {daily.length === 0 ? <Empty icon="calendar" title="روزی با سفارش در این بازه نیست" /> : (
           <ul className="daily">
-            {daily.map((d) => (
+            {shownDays.map((d) => (
               <li key={d.date}>
                 <div className="daily-head">
                   <strong>{weekdayName(d.date)} <Num>{jalaliDate(d.date)}</Num></strong>
@@ -77,6 +86,7 @@ export default function Accounts({
             ))}
           </ul>
         )}
+        <ShowMore total={daily.length} limit={DAY_LIMIT} expanded={allDays} onToggle={() => setAllDays((v) => !v)} />
       </section>
 
       <section className="card">
@@ -88,12 +98,13 @@ export default function Accounts({
           <Empty icon="accounts" title="هنوز تسویه‌ای ثبت نشده" text="وقتی دفتر پولی واریز کرد یا کمیسیون دادی، اینجا ثبتش کن." />
         ) : (
           <ul className="settle-list">
-            {settlements.map((s) => (
+            {shownSettlements.map((s) => (
               <SettlementItem key={s.id} s={s} counted={counted.has(s.id)} partial={partialIds.has(s.id)}
                 onFocus={onFocusSettlement} onEdit={onEditSettlement} onDelete={onDeleteSettlement} />
             ))}
           </ul>
         )}
+        <ShowMore total={settlements.length} limit={settlementLimit} expanded={allSettlements} onToggle={() => setAllSettlements((v) => !v)} />
       </section>
 
       <section className="card">
