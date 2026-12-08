@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { syncStatusBar } from './native';
 
 const THEME_KEY = 'cl-theme';
 const THEME_COLORS = { dark: '#0c161c', light: '#f2f6f6' };
@@ -9,6 +10,7 @@ const systemTheme = () =>
 function applyTheme(theme) {
   document.documentElement.dataset.theme = theme;
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', THEME_COLORS[theme]);
+  syncStatusBar(theme);
 }
 
 /** تم روشن/تاریک؛ پیش‌فرض از تنظیم سیستم، و انتخاب کاربر ذخیره می‌شود. (روشن برای زیر نور آفتاب خواناتر است.) */
@@ -58,4 +60,42 @@ export function useBodyLock(active) {
       if (lockCount <= 0) { lockCount = 0; document.body.classList.remove('scroll-locked'); }
     };
   }, [active]);
+}
+
+/** با اسکرول به پایین true می‌شود (دکمهٔ شناور جمع می‌شود)، با اسکرول به بالا یا نزدیک بالای صفحه false */
+export function useScrollCompact() {
+  const [compact, setCompact] = useState(false);
+  useEffect(() => {
+    let last = window.scrollY;
+    let ticking = false;
+    const onScroll = () => {
+      if (ticking) return;
+      ticking = true;
+      requestAnimationFrame(() => {
+        const y = window.scrollY;
+        const dy = y - last;
+        if (y < 60) setCompact(false);
+        else if (dy > 8) setCompact(true);
+        else if (dy < -8) setCompact(false);
+        last = y;
+        ticking = false;
+      });
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+  return compact;
+}
+
+/** وضعیت اینترنت دستگاه */
+export function useOnline() {
+  const [online, setOnline] = useState(() => navigator.onLine !== false);
+  useEffect(() => {
+    const up = () => setOnline(true);
+    const down = () => setOnline(false);
+    window.addEventListener('online', up);
+    window.addEventListener('offline', down);
+    return () => { window.removeEventListener('online', up); window.removeEventListener('offline', down); };
+  }, []);
+  return online;
 }

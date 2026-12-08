@@ -30,12 +30,16 @@ jobs:
       # افزونه‌های بومی فقط برای APK لازم‌اند (Back اندروید، ذخیره/اشتراک فایل). این دستور فقط پوشهٔ کاری Workflow را تغییر می‌دهد؛
       # package.json و package-lock.json مخزن (و ساخت نسخهٔ وب) دست‌نخورده می‌مانند.
       - name: Install native Capacitor plugins (APK only)
-        run: npm install --no-audit --no-fund @capacitor/app@^8 @capacitor/filesystem@^8 @capacitor/share@^8
+        run: npm install --no-audit --no-fund @capacitor/app@^8 @capacitor/filesystem@^8 @capacitor/share@^8 @capacitor/haptics@^8 @capacitor/status-bar@^8
       - run: npm run build
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
       - run: npx cap add android
+      # آیکن و صفحهٔ شروع از پوشهٔ assets ساخته می‌شود. اگر این مرحله خطا بدهد، فقط آیکن پیش‌فرض می‌ماند و ساخت APK ادامه پیدا می‌کند.
+      - name: Generate app icon and splash (optional)
+        continue-on-error: true
+        run: npx --yes @capacitor/assets generate --android
       - run: npx cap sync android
       - name: Set increasing Android version
         run: |

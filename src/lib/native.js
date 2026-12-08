@@ -10,3 +10,23 @@ export const isNativeApp = () => {
 export const AppPlugin = registerPlugin('App');
 export const FilesystemPlugin = registerPlugin('Filesystem');
 export const SharePlugin = registerPlugin('Share');
+
+const HapticsPlugin = registerPlugin('Haptics');
+const StatusBarPlugin = registerPlugin('StatusBar');
+
+const quiet = (promise) => Promise.resolve(promise).catch(() => {});
+
+/** لرزش سبک؛ فقط در APK. نوع: light | medium | success | warning | error */
+export function haptic(kind = 'light') {
+  if (!isNativeApp()) return;
+  try {
+    if (kind === 'light' || kind === 'medium') quiet(HapticsPlugin.impact({ style: kind === 'light' ? 'LIGHT' : 'MEDIUM' }));
+    else quiet(HapticsPlugin.notification({ type: kind.toUpperCase() }));
+  } catch { /* افزونه نصب نیست */ }
+}
+
+/** رنگ آیکن‌های نوار وضعیت را با تم هماهنگ می‌کند (DARK = آیکن روشن برای پس‌زمینهٔ تیره) */
+export function syncStatusBar(theme) {
+  if (!isNativeApp()) return;
+  try { quiet(StatusBarPlugin.setStyle({ style: theme === 'dark' ? 'DARK' : 'LIGHT' })); } catch { /* افزونه نصب نیست */ }
+}

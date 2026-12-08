@@ -6,8 +6,9 @@ import {
 } from './lib/calc';
 import { EXPENSE_CATEGORIES, money, STATUS_LABELS } from './lib/format';
 import { copyText, printPage, saveCsv, shareText } from './lib/exporter';
-import { AppPlugin, isNativeApp } from './lib/native';
-import { useTheme } from './lib/hooks';
+import { AppPlugin, haptic, isNativeApp } from './lib/native';
+import { useOnline, useScrollCompact, useTheme } from './lib/hooks';
+import { weekTrend } from './lib/trend';
 import { jalaliDate, monthStartIso, periodLabel, periodPresets, todayIso } from './lib/jalali';
 import { useLedger } from './lib/useLedger';
 import { ConfirmDialog, Empty, Icon, Menu, Skeleton, Toast } from './components/ui';
@@ -46,6 +47,8 @@ const orderRow = (o) => [
 export default function Dashboard({ user, onSignOut }) {
   const ledger = useLedger(user);
   const [theme, toggleTheme] = useTheme();
+  const online = useOnline();
+  const fabCompact = useScrollCompact();
   const [tab, setTab] = useState('overview');
   const [period, setPeriod] = useState(() => { const t = periodPresets()[0]; return { from: t.from, to: t.to }; });
   const [sheet, setSheet] = useState(null);
@@ -55,7 +58,11 @@ export default function Dashboard({ user, onSignOut }) {
   const confirmResolver = useRef(null);
 
   /* ───────── اعلان‌ها و تأیید ───────── */
-  const notify = useCallback((type, text, action) => setToast({ id: Date.now() + Math.random(), type, text, action }), []);
+  const notify = useCallback((type, text, action) => {
+    if (type === 'success') haptic('success');
+    else if (type === 'error') haptic('error');
+    setToast({ id: Date.now() + Math.random(), type, text, action });
+  }, []);
   useEffect(() => {
     if (!toast) return undefined;
     const ms = toast.type === 'error' ? 9000 : toast.action ? 7000 : 4200;
@@ -63,7 +70,11 @@ export default function Dashboard({ user, onSignOut }) {
     return () => clearTimeout(timer);
   }, [toast]);
 
-  const ask = useCallback((options) => new Promise((resolve) => { confirmResolver.current = resolve; setConfirmState(options); }), []);
+  const ask = useCallback((options) => new Promise((resolve) => {
+    if (options.danger) haptic('warning');
+    confirmResolver.current = resolve;
+    setConfirmState(options);
+  }), []);
   const settleConfirm = useCallback((value) => {
     confirmResolver.current?.(value);
     confirmResolver.current = null;
@@ -82,10 +93,11 @@ export default function Dashboard({ user, onSignOut }) {
   const partial = useMemo(() => partialSettlements(periodSettlements, range.from, range.to), [periodSettlements, range]);
   const rec = useMemo(() => computeReconciliation(stats, periodSettlements), [stats, periodSettlements]);
   const daily = useMemo(() => dailyBreakdown(periodOrders), [periodOrders]);
+  const trend = useMemo(() => weekTrend(ledger.orders), [ledger.orders]);
   const existingNumbers = useMemo(() => new Set(ledger.orders.map((o) => String(o.order_number))), [ledger.orders]);
 
   /* ───────── ناوبری ───────── */
-  const goTab = useCallback((id) => { setTab(id); window.scrollTo({ top: 0 }); }, []);
+  const goTab = useCallback((id) => { haptic('light'); setTab(id); window.scrollTo({ top: 0 }); }, []);
   const uiRef = useRef({});
   uiRef.current = { sheet: Boolean(sheet), confirm: Boolean(confirmState), tab };
 
@@ -319,7 +331,7 @@ export default function Dashboard({ user, onSignOut }) {
   /* ───────── نمایش ───────── */
   const current = TABS.find((t) => t.id === tab);
   const primary = PRIMARY[tab];
-  const openPrimary = () => setSheet({ type: primary.sheet });
+  const openPrimary = () => { haptic('light'); setSheet({ type: primary.sheet }); };
   const defaultSettlementRange = range.from && range.to ? range : { from: monthStartIso(), to: todayIso() };
 
   let content;
@@ -331,7 +343,7 @@ export default function Dashboard({ user, onSignOut }) {
     );
   } else if (tab === 'overview') {
     content = (
-      <Overview stats={stats} rec={rec} partial={partial} settlementCount={periodSettlements.length} periodOrders={periodOrders}
+      <Overview stats={stats} rec={rec} partial={partial} settlementCount={periodSettlements.length} periodOrders={periodOrders} trend={trend}
         onAddOrder={() => setSheet({ type: 'order' })} onEditOrder={(order) => setSheet({ type: 'order', order })}
         onOpenTab={goTab} onFocusSettlement={focusSettlement} onAddSettlement={() => setSheet({ type: 'settlement' })} />
     );
@@ -380,7 +392,7 @@ export default function Dashboard({ user, onSignOut }) {
       <nav className="nav" aria-label="بخش‌های برنامه">
         {TABS.map((t) => (
           <button key={t.id} type="button" className={`nav-item ${tab === t.id ? 'active' : ''}`} aria-current={tab === t.id ? 'page' : undefined} onClick={() => goTab(t.id)}>
-            <Icon name={t.icon} size={22} /><span>{t.label}</span>
+            <span className="nav-pill"><Icon name={t.icon} size={22} /></span><span className="nav-label">{t.label}</span>
           </button>
         ))}
       </nav>
@@ -399,14 +411,17 @@ export default function Dashboard({ user, onSignOut }) {
           </div>
         )}
 
+        {!online && (
+          <div className="offline-bar" role="status"><Icon name="wifiOff" size={16} /> اینترنت قطع است؛ تغییرات تا وصل‌شدن ذخیره نمی‌شوند.</div>
+        )}
         <PeriodBar from={period.from} to={period.to} onChange={(from, to) => setPeriod({ from, to })} />
-        {content}
+        <div className="tab-view" key={tab}>{content}</div>
       </main>
 
       <footer className="app-foot">Courier Ledger · نسخه {APP_VERSION} · اطلاعات حساب شخصی تو</footer>
 
       {ledger.status !== 'loading' && !sheet && (
-        <button type="button" className="fab" onClick={openPrimary}><Icon name="plus" size={22} /><span>{primary.label}</span></button>
+        <button type="button" className={`fab ${fabCompact ? 'compact' : ''}`} onClick={openPrimary} aria-label={primary.label}><Icon name="plus" size={24} /><span>{primary.label}</span></button>
       )}
 
       {sheet?.type === 'order' && (

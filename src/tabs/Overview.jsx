@@ -1,10 +1,10 @@
 import { money } from '../lib/format';
-import { Empty, Num, Stat } from '../components/ui';
+import { Empty, Num, Sparkline, Stat } from '../components/ui';
 import { OrderRow } from '../components/OrderCard';
 import ReconCard from '../components/ReconCard';
 
 export default function Overview({
-  stats, rec, partial, settlementCount, periodOrders, onAddOrder, onEditOrder, onOpenTab, onFocusSettlement, onAddSettlement,
+  stats, rec, partial, settlementCount, periodOrders, trend, onAddOrder, onEditOrder, onOpenTab, onFocusSettlement, onAddSettlement,
 }) {
   if (periodOrders.length === 0) {
     return (
@@ -21,13 +21,18 @@ export default function Overview({
   return (
     <div className="stack">
       <section className="hero">
-        <span className="hero-label">جمع کرایه</span>
-        <strong className="hero-value"><Num>{money(stats.fare)}</Num><small>تومان</small></strong>
-        <div className="hero-sub">
-          <span><b>{stats.count}</b> سفارش</span>
-          <span>کارکرد خالص <b><Num>{money(stats.net)}</Num></b></span>
+        <div className="hero-top">
+          <span className="hero-label">جمع کرایه</span>
+          <span className="hero-count"><b>{stats.count}</b> سفارش</span>
         </div>
-        <p className="hero-note">کارکرد = کرایه − کمیسیون ۲۰٪ ({money(stats.commission)})</p>
+        <div className="hero-main">
+          <strong className="hero-value"><Num>{money(stats.fare)}</Num><small>تومان</small></strong>
+          <Sparkline data={trend} />
+        </div>
+        <div className="hero-split">
+          <div><span>کارکرد خالص</span><b><Num>{money(stats.net)}</Num></b></div>
+          <div><span>کمیسیون ۲۰٪</span><b><Num>{money(stats.commission)}</Num></b></div>
+        </div>
       </section>
 
       <ReconCard stats={stats} rec={rec} partial={partial} settlementCount={settlementCount}

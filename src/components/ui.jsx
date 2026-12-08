@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { digitsOnly, formatTimeTyping, groupDigits, parseTime } from '../lib/format';
+import { haptic } from '../lib/native';
 import { useBodyLock, useDismiss } from '../lib/hooks';
 import { formatJalaliTyping, jalaliInputToIso, jalaliInputValue, addDays, todayIso } from '../lib/jalali';
 
@@ -31,6 +32,7 @@ const ICONS = {
   chevron: <path d="m15 6-6 6 6 6" />,
   eye: <><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></>,
   eyeOff: <><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /><path d="m3 3 18 18" /></>,
+  wifiOff: <><path d="M2 8.8a15 15 0 0 1 4-2.3M22 8.8a15 15 0 0 0-10-3.3M5 12.9a10 10 0 0 1 5.2-2.7M19 12.9a10 10 0 0 0-2.4-1.9M8.5 16.4a5 5 0 0 1 7 0M12 20h.01" /><path d="m3 3 18 18" /></>,
   scale: <path d="M12 3v18M5 7h14M5 7l-3 7a3.5 3.5 0 0 0 6 0L5 7Zm14 0-3 7a3.5 3.5 0 0 0 6 0l-3-7Z" />,
 };
 
@@ -264,7 +266,7 @@ export function Segmented({ value, onChange, options, label }) {
     <div className="segmented" role="radiogroup" aria-label={label}>
       {options.map((o) => (
         <button key={o.value} type="button" role="radio" aria-checked={value === o.value}
-          className={`seg ${value === o.value ? 'active' : ''} ${o.tone ? `seg-${o.tone}` : ''}`} onClick={() => onChange(o.value)}>
+          className={`seg ${value === o.value ? 'active' : ''} ${o.tone ? `seg-${o.tone}` : ''}`} onClick={() => { if (value !== o.value) haptic('light'); onChange(o.value); }}>
           {o.label}
         </button>
       ))}
@@ -314,6 +316,23 @@ export function ShowMore({ total, limit, expanded, onToggle }) {
     <button type="button" className="btn btn-ghost btn-block show-more" onClick={onToggle} aria-expanded={expanded}>
       {expanded ? 'نمایش کمتر' : `نمایش همه (${total})`}
     </button>
+  );
+}
+
+/** نمودار میله‌ای کوچک (۷ روز اخیر). رنگ از currentColor می‌آید. */
+export function Sparkline({ data, label = 'روند کرایه در ۷ روز اخیر' }) {
+  const max = Math.max(...data.map((d) => d.fare), 0);
+  const w = 7;
+  const gap = 5;
+  const h = 34;
+  return (
+    <svg className="spark" width={data.length * (w + gap) - gap} height={h} viewBox={`0 0 ${data.length * (w + gap) - gap} ${h}`} role="img" aria-label={label}>
+      {data.map((d, i) => {
+        const bar = max > 0 ? Math.max(3, Math.round((d.fare / max) * (h - 2))) : 3;
+        const last = i === data.length - 1;
+        return <rect key={d.date} x={i * (w + gap)} y={h - bar} width={w} height={bar} rx="3" fill="currentColor" opacity={last ? 1 : d.fare > 0 ? 0.5 : 0.22} />;
+      })}
+    </svg>
   );
 }
 
