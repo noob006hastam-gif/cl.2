@@ -141,7 +141,7 @@ function asDetail(body) {
   };
 }
 
-function summarize(requests, payload, request) {
+function summarize(requests, payload, request, rate) {
   const ids = new Set();
   let rowsFare = 0;
   for (const item of requests) {
@@ -165,7 +165,7 @@ function summarize(requests, payload, request) {
     payedOfficeCommission: reported('PayedOfficeCommission'),
     // سه کنترل: جمع کرایهٔ ردیف‌ها، کمیسیون ۲۰٪، و کارکرد (کرایه − کمیسیون)
     fareMatches: rowsFare === allKeraye,
-    commissionMatches: officeCommission === null || Math.round(allKeraye * COMMISSION_RATE) === officeCommission,
+    commissionMatches: officeCommission === null || Math.round(allKeraye * rate) === officeCommission,
     netMatches: peykMoney === null || officeCommission === null || allKeraye - officeCommission === peykMoney,
   };
 }
@@ -175,7 +175,7 @@ function summarize(requests, payload, request) {
  *  rows       ← سفارش‌های بدون تکرار (بر اساس شماره سفارش)، با جزئیات GetRequest ادغام‌شده
  *  summaries  ← جمع‌های اعلامی دفتر (AllKeraye …) برای هر روز، همراه نتیجهٔ مقایسه با ردیف‌ها
  */
-export function parseCapture(raw) {
+export function parseCapture(raw, { commissionRate = COMMISSION_RATE } = {}) {
   const text = String(raw || '').trim();
   if (!text) throw new Error('متن یا فایل لاگ خالی است.');
 
@@ -195,7 +195,7 @@ export function parseCapture(raw) {
       const id = String(item?.id ?? item?.order_id ?? item?.orderId ?? '').trim();
       if (id) byId.set(id, { item, requestDate });
     }
-    const summary = summarize(requests, body, request);
+    const summary = summarize(requests, body, request, commissionRate);
     if (summary) summaryByDate.set(summary.date || `?${summaryByDate.size}`, summary);
   }
 

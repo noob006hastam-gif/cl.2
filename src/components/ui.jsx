@@ -33,6 +33,7 @@ const ICONS = {
   eye: <><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></>,
   eyeOff: <><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /><path d="m3 3 18 18" /></>,
   wifiOff: <><path d="M2 8.8a15 15 0 0 1 4-2.3M22 8.8a15 15 0 0 0-10-3.3M5 12.9a10 10 0 0 1 5.2-2.7M19 12.9a10 10 0 0 0-2.4-1.9M8.5 16.4a5 5 0 0 1 7 0M12 20h.01" /><path d="m3 3 18 18" /></>,
+  settings: <><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1" /><circle cx="15" cy="6" r="2" /><circle cx="9" cy="12" r="2" /><circle cx="17" cy="18" r="2" /></>,
   scale: <path d="M12 3v18M5 7h14M5 7l-3 7a3.5 3.5 0 0 0 6 0L5 7Zm14 0-3 7a3.5 3.5 0 0 0 6 0l-3-7Z" />,
 };
 
@@ -274,12 +275,12 @@ export function Segmented({ value, onChange, options, label }) {
   );
 }
 
-export function Toggle({ checked, onChange, children }) {
+export function Toggle({ checked, onChange, children, label }) {
   return (
     <label className="toggle">
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <input type="checkbox" checked={checked} aria-label={label} onChange={(e) => { haptic('light'); onChange(e.target.checked); }} />
       <span className="toggle-track" aria-hidden="true"><span /></span>
-      <span>{children}</span>
+      {children && <span>{children}</span>}
     </label>
   );
 }

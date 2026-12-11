@@ -16,9 +16,12 @@ const StatusBarPlugin = registerPlugin('StatusBar');
 
 const quiet = (promise) => Promise.resolve(promise).catch(() => {});
 
+let hapticsEnabled = true;
+export const setHapticsEnabled = (on) => { hapticsEnabled = Boolean(on); };
+
 /** لرزش سبک؛ فقط در APK. نوع: light | medium | success | warning | error */
 export function haptic(kind = 'light') {
-  if (!isNativeApp()) return;
+  if (!hapticsEnabled || !isNativeApp()) return;
   try {
     if (kind === 'light' || kind === 'medium') quiet(HapticsPlugin.impact({ style: kind === 'light' ? 'LIGHT' : 'MEDIUM' }));
     else quiet(HapticsPlugin.notification({ type: kind.toUpperCase() }));

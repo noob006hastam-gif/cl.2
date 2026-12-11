@@ -4,19 +4,22 @@ import {
   computeReconciliation, computeStats, dailyBreakdown, expensesInPeriod, inRange, ordersInPeriod,
   partialSettlements, reconciliationState, settlementsInPeriod,
 } from './lib/calc';
-import { EXPENSE_CATEGORIES, money, STATUS_LABELS } from './lib/format';
+import { EXPENSE_CATEGORIES, friendlyError, money, pctLabel, STATUS_LABELS } from './lib/format';
 import { copyText, printPage, saveCsv, shareText } from './lib/exporter';
 import { AppPlugin, haptic, isNativeApp } from './lib/native';
 import { useOnline, useScrollCompact, useTheme } from './lib/hooks';
 import { weekTrend } from './lib/trend';
 import { jalaliDate, monthStartIso, periodLabel, periodPresets, todayIso } from './lib/jalali';
 import { useLedger } from './lib/useLedger';
+import { SettingsContext, useSettingsState } from './lib/settings';
+import { supabase } from './supabase';
 import { ConfirmDialog, Empty, Icon, Menu, Skeleton, Toast } from './components/ui';
 import PeriodBar from './components/PeriodBar';
 import OrderSheet from './components/OrderSheet';
 import ExpenseSheet from './components/ExpenseSheet';
 import SettlementSheet from './components/SettlementSheet';
 import ImportSheet from './components/ImportSheet';
+import SettingsSheet from './components/SettingsSheet';
 import Overview from './tabs/Overview';
 import Orders from './tabs/Orders';
 import Motorcycle from './tabs/Motorcycle';
@@ -46,11 +49,16 @@ const orderRow = (o) => [
 
 export default function Dashboard({ user, onSignOut }) {
   const ledger = useLedger(user);
-  const [theme, toggleTheme] = useTheme();
+  const { settings, update, reset, sync } = useSettingsState(user);
+  const [theme, toggleTheme] = useTheme(settings.theme, (value) => update({ theme: value }));
   const online = useOnline();
-  const fabCompact = useScrollCompact();
-  const [tab, setTab] = useState('overview');
-  const [period, setPeriod] = useState(() => { const t = periodPresets()[0]; return { from: t.from, to: t.to }; });
+  const fabCompact = useScrollCompact(settings.fabCollapse);
+  const rate = settings.commissionRate / 100;
+  const [tab, setTab] = useState(settings.startTab);
+  const [period, setPeriod] = useState(() => {
+    const preset = periodPresets().find((p) => p.id === settings.defaultPeriod) || periodPresets()[0];
+    return { from: preset.from, to: preset.to };
+  });
   const [sheet, setSheet] = useState(null);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState(null);
@@ -88,11 +96,11 @@ export default function Dashboard({ user, onSignOut }) {
   );
   const periodOrders = useMemo(() => ordersInPeriod(ledger.orders, range.from, range.to), [ledger.orders, range]);
   const periodExpenses = useMemo(() => expensesInPeriod(ledger.expenses, range.from, range.to), [ledger.expenses, range]);
-  const stats = useMemo(() => computeStats(periodOrders), [periodOrders]);
+  const stats = useMemo(() => computeStats(periodOrders, rate), [periodOrders, rate]);
   const periodSettlements = useMemo(() => settlementsInPeriod(ledger.settlements, range.from, range.to), [ledger.settlements, range]);
   const partial = useMemo(() => partialSettlements(periodSettlements, range.from, range.to), [periodSettlements, range]);
   const rec = useMemo(() => computeReconciliation(stats, periodSettlements), [stats, periodSettlements]);
-  const daily = useMemo(() => dailyBreakdown(periodOrders), [periodOrders]);
+  const daily = useMemo(() => dailyBreakdown(periodOrders, rate), [periodOrders, rate]);
   const trend = useMemo(() => weekTrend(ledger.orders), [ledger.orders]);
   const existingNumbers = useMemo(() => new Set(ledger.orders.map((o) => String(o.order_number))), [ledger.orders]);
 
@@ -302,17 +310,18 @@ export default function Dashboard({ user, onSignOut }) {
   };
 
   const summaryText = () => {
-    const state = reconciliationState(rec.claim);
-    const line = state.kind === 'balanced' ? 'تراز: کرایه و خرید شخصی با دریافتی و واریزی دفتر می‌خواند'
+    const state = reconciliationState(rec.claim, settings.balanceTolerance);
+    const line = state.kind === 'balanced' ? `تراز${state.residual ? ` (اختلاف جزئی ${money(Math.abs(state.residual))} تومان، کارمزد)` : ''}: کرایه و خرید شخصی با دریافتی و واریزی دفتر می‌خواند`
       : state.kind === 'short' ? `طلب از دفتر: ${money(state.amount)} تومان` : `اضافه‌دریافت: ${money(state.amount)} تومان`;
     return [
       `گزارش حساب پیک — ${periodLabel(range.from, range.to)}`,
       `تعداد سفارش: ${stats.count}`,
       `جمع کرایه: ${money(stats.fare)} تومان`,
-      `کمیسیون ۲۰٪: ${money(stats.commission)} تومان`,
+      `کمیسیون ${pctLabel(settings.commissionRate)}: ${money(stats.commission)} تومان`,
       `کارکرد خالص: ${money(stats.net)} تومان`,
       `دریافتی مستقیم: ${money(stats.direct)} تومان (نقد ${money(stats.cash)} + کارت ${money(stats.card)})`,
       `خرید از جیب پیک: ${money(stats.personalPurchase)} تومان`,
+      `نقد تحویلی به دفتر: ${money(rec.cashHandedOver)} تومان`,
       `واریزی دفتر: ${money(rec.officePaid)} تومان`,
       line,
       `کمیسیون پرداخت‌شده: ${money(rec.commissionPaid)} | مانده: ${money(rec.commissionRemaining)}`,
@@ -327,6 +336,21 @@ export default function Dashboard({ user, onSignOut }) {
     if (result === 'copied') notify('success', 'خلاصهٔ گزارش کپی شد.');
     else if (result === 'failed') notify('error', 'ارسال انجام نشد.');
   };
+
+  async function resetSettings() {
+    const ok = await ask({ title: 'بازنشانی تنظیمات', text: 'همهٔ تنظیمات (ظاهر، نرخ کمیسیون، پیش‌فرض‌ها، …) به حالت اولیه برمی‌گردد. سفارش‌ها و حساب‌ها دست‌نخورده می‌مانند.', confirmLabel: 'بازنشانی' });
+    if (ok) { reset(); notify('success', 'تنظیمات به پیش‌فرض برگشت.'); }
+  }
+
+  async function changePassword(password) {
+    try {
+      const { error } = await supabase.auth.updateUser({ password });
+      if (error) throw error;
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: friendlyError(err, 'تغییر رمز انجام نشد.') };
+    }
+  }
 
   /* ───────── نمایش ───────── */
   const current = TABS.find((t) => t.id === tab);
@@ -363,11 +387,12 @@ export default function Dashboard({ user, onSignOut }) {
       <Accounts stats={stats} rec={rec} partial={partial} periodSettlements={periodSettlements} settlements={ledger.settlements} daily={daily}
         onAddSettlement={() => setSheet({ type: 'settlement' })} onEditSettlement={(settlement) => setSheet({ type: 'settlement', settlement })}
         onDeleteSettlement={deleteSettlement} onFocusSettlement={focusSettlement} onExport={exportAccounts}
-        onCopySummary={copySummary} onShareSummary={shareSummary} onPrint={printPage} />
+        onCopySummary={copySummary} onShareSummary={shareSummary} onPrint={printPage} onOpenSettings={() => setSheet({ type: 'settings' })} />
     );
   }
 
   return (
+    <SettingsContext.Provider value={{ settings, update, reset, sync }}>
     <div className="app">
       <header className="topbar">
         <div className="brand">
@@ -385,7 +410,7 @@ export default function Dashboard({ user, onSignOut }) {
             trigger={({ open, toggle }) => (
               <button type="button" className="icon-btn" aria-haspopup="menu" aria-expanded={open} aria-label="حساب کاربری" onClick={toggle}><Icon name="user" /></button>
             )}
-            items={[{ text: user.email }, { separator: true }, { label: 'خروج از حساب', icon: 'logout', onClick: onSignOut }]} />
+            items={[{ text: user.email }, { separator: true }, { label: 'تنظیمات', icon: 'settings', onClick: () => setSheet({ type: 'settings' }) }, { label: 'خروج از حساب', icon: 'logout', onClick: onSignOut }]} />
         </div>
       </header>
 
@@ -438,8 +463,14 @@ export default function Dashboard({ user, onSignOut }) {
         <ImportSheet existingNumbers={existingNumbers} busy={busy} onImport={importOrders} onClose={() => setSheet(null)} />
       )}
 
+      {sheet?.type === 'settings' && (
+        <SettingsSheet settings={settings} update={update} onReset={resetSettings} sync={sync} user={user}
+          onChangePassword={changePassword} onSignOut={onSignOut} onClose={() => setSheet(null)} />
+      )}
+
       {confirmState && <ConfirmDialog {...confirmState} onConfirm={() => settleConfirm(true)} onCancel={() => settleConfirm(false)} />}
       <Toast toast={toast} onClose={() => setToast(null)} />
     </div>
+    </SettingsContext.Provider>
   );
 }

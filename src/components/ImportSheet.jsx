@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { money, STATUS_LABELS, toAmount } from '../lib/format';
+import { money, pctLabel, STATUS_LABELS, toAmount } from '../lib/format';
+import { useSettings } from '../lib/settings';
 import { isValidIso, jalaliDate } from '../lib/jalali';
 import { parseCapture } from '../lib/importer';
 import { Field, Icon, JalaliDateInput, MoneyInput, Num, Segmented, Sheet, TimeInput } from './ui';
@@ -13,7 +14,7 @@ const AMOUNT_FIELDS = [
 ];
 
 /** نتیجهٔ مقایسهٔ جمع‌های اعلامی دفتر با ردیف‌های فایل */
-function OfficeCheck({ summary }) {
+function OfficeCheck({ summary, pct }) {
   const ok = summary.fareMatches && summary.commissionMatches && summary.netMatches;
   return (
     <div className={`check-card ${ok ? 'check-ok' : 'check-bad'}`}>
@@ -29,11 +30,11 @@ function OfficeCheck({ summary }) {
         {summary.payedOfficeCommission !== null && <div><dt>کمیسیون پرداخت‌شده</dt><dd><Num>{money(summary.payedOfficeCommission)}</Num></dd></div>}
       </dl>
       {ok ? (
-        <p className="check-msg">جمع کرایه، کمیسیون ۲۰٪ و کارکرد با محاسبهٔ برنامه یکی است ({summary.rowCount} سفارش).</p>
+        <p className="check-msg">جمع کرایه، کمیسیون {pct} و کارکرد با محاسبهٔ برنامه یکی است ({summary.rowCount} سفارش).</p>
       ) : (
         <ul className="check-msg">
           {!summary.fareMatches && <li>جمع کرایهٔ ردیف‌ها با جمع اعلامی دفتر نمی‌خواند؛ احتمالاً بخشی از سفارش‌ها در فایل نیست یا دفتر اشتباه جمع زده.</li>}
-          {!summary.commissionMatches && <li>کمیسیون اعلامی دفتر دقیقاً ۲۰٪ جمع کرایه نیست.</li>}
+          {!summary.commissionMatches && <li>کمیسیون اعلامی دفتر دقیقاً {pct} جمع کرایه نیست. (نرخ را از تنظیمات عوض کن، اگر دفتر نرخ دیگری دارد.)</li>}
           {!summary.netMatches && <li>کارکرد اعلامی دفتر برابر «کرایه − کمیسیون» نیست.</li>}
         </ul>
       )}
@@ -91,6 +92,7 @@ function ImportRow({ row, open, onToggleOpen, onChange }) {
 }
 
 export default function ImportSheet({ existingNumbers, busy, onImport, onClose }) {
+  const { settings } = useSettings();
   const [text, setText] = useState('');
   const [fileName, setFileName] = useState('');
   const [rows, setRows] = useState([]);
@@ -109,7 +111,7 @@ export default function ImportSheet({ existingNumbers, busy, onImport, onClose }
 
   function analyze() {
     try {
-      const parsed = parseCapture(text);
+      const parsed = parseCapture(text, { commissionRate: settings.commissionRate / 100 });
       setRows(parsed.rows.map((row) => {
         const duplicate = existingNumbers.has(row.order_number);
         return { ...row, duplicate, selected: !duplicate };
@@ -209,7 +211,7 @@ export default function ImportSheet({ existingNumbers, busy, onImport, onClose }
 
         {rows.length > 0 && (
           <>
-            {summaries.map((s, i) => <OfficeCheck key={s.date || i} summary={s} />)}
+            {summaries.map((s, i) => <OfficeCheck key={s.date || i} summary={s} pct={pctLabel(settings.commissionRate)} />)}
 
             <div className="imp-stats">
               <span><b>{rows.length}</b> سفارش در فایل</span>

@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { money } from '../lib/format';
+import { money, pctLabel } from '../lib/format';
+import { useSettings } from '../lib/settings';
 import { reconciliationState } from '../lib/calc';
 import { jalaliDate, weekdayName } from '../lib/jalali';
 import { isNativeApp } from '../lib/exporter';
@@ -32,16 +33,17 @@ function SettlementItem({ s, counted, partial, onFocus, onEdit, onDelete }) {
 
 export default function Accounts({
   stats, rec, partial, periodSettlements, settlements, daily,
-  onAddSettlement, onEditSettlement, onDeleteSettlement, onFocusSettlement, onExport, onCopySummary, onShareSummary, onPrint,
+  onAddSettlement, onEditSettlement, onDeleteSettlement, onFocusSettlement, onExport, onCopySummary, onShareSummary, onPrint, onOpenSettings,
 }) {
+  const { settings } = useSettings();
   const [allSettlements, setAllSettlements] = useState(false);
   const [allDays, setAllDays] = useState(false);
   const counted = new Set(periodSettlements.map((s) => s.id));
   // تسویه‌هایی که در محاسبهٔ همین بازه‌اند همیشه اول و دیده می‌شوند؛ بقیه فقط تا سقف ۳ مورد.
   const orderedSettlements = [...settlements].sort((a, b) => Number(counted.has(b.id)) - Number(counted.has(a.id)));
-  const settlementLimit = Math.max(3, counted.size);
+  const settlementLimit = Math.max(settings.limitSettlements, counted.size);
   const shownSettlements = allSettlements ? orderedSettlements : orderedSettlements.slice(0, settlementLimit);
-  const DAY_LIMIT = 7;
+  const DAY_LIMIT = settings.limitDays;
   const shownDays = allDays ? daily : daily.slice(0, DAY_LIMIT);
   const partialIds = new Set(partial.map((s) => s.id));
   const commissionState = reconciliationState(rec.commissionRemaining);
@@ -52,7 +54,7 @@ export default function Accounts({
         onFocusSettlement={onFocusSettlement} onAddSettlement={onAddSettlement} />
 
       <section className="card">
-        <header className="card-head"><h2>کمیسیون ۲۰٪ دفتر</h2>
+        <header className="card-head"><h2>کمیسیون {pctLabel(settings.commissionRate)} دفتر</h2>
           <span className={`pill pill-${commissionState.kind === 'short' ? 'warn' : commissionState.kind === 'over' ? 'info' : 'ok'}`}>
             {commissionState.kind === 'short' ? 'پرداخت‌نشده دارد' : commissionState.kind === 'over' ? 'بیش از حد پرداخت‌شده' : 'تسویه است'}
           </span>
@@ -62,8 +64,7 @@ export default function Accounts({
           <Stat label="پرداخت‌شده" value={money(rec.commissionPaid)} />
           <Stat label={commissionState.kind === 'over' ? 'اضافه‌پرداخت' : 'مانده'} value={money(commissionState.amount)} tone={commissionState.kind === 'short' ? 'warn' : undefined} />
         </div>
-        <p className="muted">کمیسیون جدا حساب می‌شود و از تطبیق کرایه کم نمی‌شود. «پرداخت‌شده» از تسویه‌های هم‌پوشان با بازه می‌آید.
-          {rec.cashHandedOver > 0 && <> نقد تحویل‌داده‌شده به دفتر در این بازه: <Num>{money(rec.cashHandedOver)}</Num> تومان.</>}</p>
+        <p className="muted">کمیسیون جدا حساب می‌شود و از تطبیق کرایه کم نمی‌شود. «پرداخت‌شده» از تسویه‌های هم‌پوشان با بازه می‌آید.</p>
       </section>
 
       <section className="card">
@@ -121,6 +122,8 @@ export default function Accounts({
           {!isNativeApp() && <button type="button" className="btn btn-ghost" onClick={onPrint}><Icon name="printer" size={18} /> چاپ / PDF</button>}
         </div>
       </section>
+
+      <button type="button" className="btn btn-ghost btn-block settings-entry" onClick={onOpenSettings}><Icon name="settings" size={18} /> تنظیمات برنامه</button>
     </div>
   );
 }

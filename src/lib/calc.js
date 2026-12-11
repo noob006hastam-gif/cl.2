@@ -2,10 +2,12 @@
 //  منطق اصلی محاسبات — این فایل همان فرمول‌های نسخهٔ ۴.۳.۱ است.
 //  فقط از Dashboard جدا شده تا قابل‌آزمون باشد. فرمول‌ها را تغییر نده:
 //    • سفارش لغوشده در هیچ جمعی نمی‌آید
-//    • کمیسیون = ۲۰٪ جمع کرایه (از تسویه کرایه کم نمی‌شود)
+//    • کمیسیون = ۲۰٪ جمع کرایه (از تسویه کرایه کم نمی‌شود). نرخ از تنظیمات قابل تغییر است؛ پیش‌فرض همان ۲۰٪
 //    • کسری/اضافه‌دریافت = کرایه − (نقد + کارت‌به‌کارت) − واریزی دفتر
 //    • تسویه‌ای که با بازه هم‌پوشانی دارد، کامل حساب می‌شود
 //  افزوده‌شده در ۴.۵: «طلب از دفتر» = تطبیق کرایه + خرید از جیب پیک (۱۰۰٪ بازپرداخت، خارج از پایهٔ کمیسیون).
+//  افزوده‌شده در ۴.۷: نقدی که به دفتر تحویل داده‌ای هم به طلب اضافه می‌شود (بخشی از کرایه‌ات بوده و فقط اسکناس نگه نداشته‌ای)،
+//  و اختلاف‌های ریز (کارمزد پوز) تا یک «حد تحمل» تنظیم‌پذیر، تراز حساب می‌شوند.
 //  فیلد قدیمی `difference` (فقط کرایه) همان‌طور که بود می‌ماند.
 // ─────────────────────────────────────────────────────────────
 
@@ -25,13 +27,13 @@ export function expensesInPeriod(expenses, from, to) {
 }
 
 /** جمع‌های بازه (فقط سفارش‌های غیرلغو) */
-export function computeStats(periodOrders) {
+export function computeStats(periodOrders, rate = COMMISSION_RATE) {
   const active = periodOrders.filter((o) => o.status !== 'cancelled');
   const sum = (key) => active.reduce((total, o) => total + number(o[key]), 0);
   const fare = sum('fare');
   const cash = sum('cash_received');
   const card = sum('card_transfer');
-  const commission = fare * COMMISSION_RATE;
+  const commission = fare * rate;
   return {
     count: active.length,
     invoices: sum('invoice_amount'),
@@ -69,27 +71,31 @@ export function computeReconciliation(stats, periodSettlements) {
   const difference = stats.fare - stats.direct - officePaid;
   // خرید از جیب پیک را دفتر باید کامل برگرداند (مشتری آن را از طریق پوز/دفتر پرداخته)؛
   // پس هر چه دفتر واریز کرده، باید کرایهٔ باقی‌مانده + خرید را بپوشاند.
-  const claim = difference + stats.personalPurchase;
+  // نقدی که به دفتر داده‌ای، پیش‌تر در «دریافتی مستقیم» حساب شده بود ولی دیگر دست تو نیست؛ پس دفتر باید برگرداند.
+  const claim = difference + stats.personalPurchase + cashHandedOver;
   return {
     officePaid,
     commissionPaid,
     cashHandedOver,
     difference,   // فقط کرایه (منطق نسخه‌های ۴.۱ تا ۴.۴)
-    claim,        // کرایه + خرید شخصی  (>۰ یعنی دفتر هنوز بدهکار است)
+    claim,        // کرایه + خرید شخصی + نقد تحویلی به دفتر  (>۰ یعنی دفتر هنوز بدهکار است)
     // اطلاعاتی: کمیسیونی که هنوز در اپ دفتر نپرداخته‌ای
     commissionRemaining: stats.commission - commissionPaid,
   };
 }
 
-/** وضعیت تراز بر اساس اختلاف (گرد به تومان) */
-export function reconciliationState(difference) {
+/**
+ * وضعیت تراز بر اساس اختلاف (گرد به تومان).
+ * tolerance: اختلاف‌های کوچک‌تر یا مساوی این مقدار (مثلاً کارمزد پوز) «تراز» حساب می‌شوند؛ residual همان اختلاف ریز است.
+ */
+export function reconciliationState(difference, tolerance = 0) {
   const d = Math.round(difference);
-  if (d === 0) return { kind: 'balanced', amount: 0 };
-  return d > 0 ? { kind: 'short', amount: d } : { kind: 'over', amount: -d };
+  if (Math.abs(d) <= tolerance) return { kind: 'balanced', amount: 0, residual: d };
+  return d > 0 ? { kind: 'short', amount: d, residual: 0 } : { kind: 'over', amount: -d, residual: 0 };
 }
 
 /** ریز روزانه برای مقایسه با کارت‌های روزانهٔ اپ دفتر */
-export function dailyBreakdown(periodOrders) {
+export function dailyBreakdown(periodOrders, rate = COMMISSION_RATE) {
   const days = new Map();
   for (const order of periodOrders) {
     const key = order.order_date;
@@ -102,6 +108,6 @@ export function dailyBreakdown(periodOrders) {
       date,
       total: orders.length,
       cancelled: orders.filter((o) => o.status === 'cancelled').length,
-      ...computeStats(orders),
+      ...computeStats(orders, rate),
     }));
 }

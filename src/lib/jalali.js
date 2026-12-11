@@ -15,9 +15,16 @@ const utcNoon = (iso) => {
   return new Date(Date.UTC(y, m - 1, d, 12));
 };
 
-/** امروز (میلادی، ISO) بر اساس ساعت محلی دستگاه */
-export const todayIso = () => {
-  const d = new Date();
+// «شروع روز کاری»: پیک‌ها بعد از نیمه‌شب هم هنوز در روز کاری قبل‌اند. با مقدار ۵، ساعت ۲ بامداد «امروز» همان روز قبل حساب می‌شود.
+// پیش‌فرض ۰ (نیمه‌شب) یعنی رفتار قبلی. از تنظیمات برنامه تغییر می‌کند.
+let dayStartHour = 0;
+export const setDayStartHour = (hour) => {
+  dayStartHour = Math.min(8, Math.max(0, Math.round(Number(hour) || 0)));
+};
+
+/** امروز (میلادی، ISO) بر اساس ساعت محلی دستگاه و «شروع روز کاری» */
+export const todayIso = (now = new Date()) => {
+  const d = new Date(now.getTime() - dayStartHour * 3600000);
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 };
 

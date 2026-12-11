@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { syncStatusBar } from './native';
 
-const THEME_KEY = 'cl-theme';
-const THEME_COLORS = { dark: '#0c161c', light: '#f2f6f6' };
+const THEME_COLORS = { dark: '#0a1419', light: '#f2f6f6' };
 
 const systemTheme = () =>
   window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
@@ -13,23 +12,23 @@ function applyTheme(theme) {
   syncStatusBar(theme);
 }
 
-/** تم روشن/تاریک؛ پیش‌فرض از تنظیم سیستم، و انتخاب کاربر ذخیره می‌شود. (روشن برای زیر نور آفتاب خواناتر است.) */
-export function useTheme() {
-  const [theme, setTheme] = useState(() => {
-    try { return localStorage.getItem(THEME_KEY) || systemTheme(); } catch { return systemTheme(); }
-  });
-  const chosen = useRef(false); // فقط انتخابِ صریح کاربر ذخیره می‌شود؛ بدون آن، تم از تنظیم سیستم پیروی می‌کند
+/**
+ * تم: «auto» از تنظیم سیستم پیروی می‌کند (و با تغییر آن عوض می‌شود)، یا ثابت روشن/تاریک.
+ * خروجی: [تم اعمال‌شده، تابع جابه‌جایی روشن/تاریک]. (روشن برای زیر نور آفتاب خواناتر است.)
+ */
+export function useTheme(preference, setPreference) {
+  const [system, setSystem] = useState(systemTheme);
   useEffect(() => {
-    applyTheme(theme);
-    if (chosen.current) {
-      try { localStorage.setItem(THEME_KEY, theme); } catch { /* حالت خصوصی */ }
-    }
-  }, [theme]);
-  const toggle = useCallback(() => {
-    chosen.current = true;
-    setTheme((current) => (current === 'dark' ? 'light' : 'dark'));
+    const query = window.matchMedia?.('(prefers-color-scheme: light)');
+    if (!query) return undefined;
+    const onChange = () => setSystem(query.matches ? 'light' : 'dark');
+    query.addEventListener?.('change', onChange);
+    return () => query.removeEventListener?.('change', onChange);
   }, []);
-  return [theme, toggle];
+  const resolved = preference === 'auto' ? system : preference;
+  useEffect(() => { applyTheme(resolved); }, [resolved]);
+  const toggle = useCallback(() => setPreference(resolved === 'dark' ? 'light' : 'dark'), [resolved, setPreference]);
+  return [resolved, toggle];
 }
 
 /** بستن منو با کلیک بیرون یا Escape */
@@ -63,9 +62,10 @@ export function useBodyLock(active) {
 }
 
 /** با اسکرول به پایین true می‌شود (دکمهٔ شناور جمع می‌شود)، با اسکرول به بالا یا نزدیک بالای صفحه false */
-export function useScrollCompact() {
+export function useScrollCompact(enabled = true) {
   const [compact, setCompact] = useState(false);
   useEffect(() => {
+    if (!enabled) { setCompact(false); return undefined; }
     let last = window.scrollY;
     let ticking = false;
     const onScroll = () => {
@@ -83,7 +83,7 @@ export function useScrollCompact() {
     };
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
-  }, []);
+  }, [enabled]);
   return compact;
 }
 

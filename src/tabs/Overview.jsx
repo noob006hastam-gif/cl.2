@@ -1,4 +1,5 @@
-import { money } from '../lib/format';
+import { money, pctLabel } from '../lib/format';
+import { useSettings } from '../lib/settings';
 import { Empty, Num, Sparkline, Stat } from '../components/ui';
 import { OrderRow } from '../components/OrderCard';
 import ReconCard from '../components/ReconCard';
@@ -6,6 +7,8 @@ import ReconCard from '../components/ReconCard';
 export default function Overview({
   stats, rec, partial, settlementCount, periodOrders, trend, onAddOrder, onEditOrder, onOpenTab, onFocusSettlement, onAddSettlement,
 }) {
+  const { settings } = useSettings();
+  const pct = pctLabel(settings.commissionRate);
   if (periodOrders.length === 0) {
     return (
       <Empty
@@ -31,7 +34,7 @@ export default function Overview({
         </div>
         <div className="hero-split">
           <div><span>کارکرد خالص</span><b><Num>{money(stats.net)}</Num></b></div>
-          <div><span>کمیسیون ۲۰٪</span><b><Num>{money(stats.commission)}</Num></b></div>
+          <div><span>کمیسیون {pct}</span><b><Num>{money(stats.commission)}</Num></b></div>
         </div>
       </section>
 
@@ -42,7 +45,7 @@ export default function Overview({
         <Stat label="فاکتور فروشگاه‌ها" value={money(stats.invoices)} />
         <Stat label="پوز دفتر" value={money(stats.pos)} />
         <Stat label="خرید شخصی مشتری" value={money(stats.personalPurchase)} />
-        <Stat label="کمیسیون ۲۰٪" value={money(stats.commission)} />
+        <Stat label={`کمیسیون ${pct}`} value={money(stats.commission)} />
       </section>
 
       <section className="card">

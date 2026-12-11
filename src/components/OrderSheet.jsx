@@ -2,16 +2,17 @@ import { useRef, useState } from 'react';
 import { normalizeDigits, nowTime, toAmount } from '../lib/format';
 import { isValidIso, todayIso } from '../lib/jalali';
 import { number } from '../lib/calc';
+import { useSettings } from '../lib/settings';
 import { Field, JalaliDateInput, MoneyInput, Segmented, Sheet, TimeInput } from './ui';
 
 const amountText = (v) => (number(v) > 0 ? String(Math.round(number(v))) : '');
 
-function initialForm(order) {
+function initialForm(order, settings) {
   if (!order) {
     return {
       order_number: '', order_date: todayIso(), order_time: nowTime(), fare: '', invoice_amount: '',
-      direct_mode: 'cash', cash_received: '', card_transfer: '', office_pos: '',
-      personal_purchase: '', status: 'settled', notes: '',
+      direct_mode: settings.newOrderDirect, cash_received: '', card_transfer: '', office_pos: '',
+      personal_purchase: '', status: settings.newOrderStatus, notes: '',
     };
   }
   const cash = number(order.cash_received);
@@ -53,13 +54,19 @@ function toPayload(form) {
 }
 
 export default function OrderSheet({ order, busy, onSave, onClose }) {
-  const [form, setForm] = useState(() => initialForm(order));
+  const { settings } = useSettings();
+  const [form, setForm] = useState(() => initialForm(order, settings));
   const [error, setError] = useState('');
   const again = useRef(false);
   const formRef = useRef(null);
   const numberRef = useRef(null);
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
   const editing = Boolean(order);
+  // فیلد پنهان‌شده در تنظیمات، اگر سفارش قبلاً مقدار داشته باشد همچنان دیده می‌شود (تا داده بی‌صدا از دست نرود).
+  const [hadPos] = useState(() => Boolean(order) && number(order.office_pos) > 0);
+  const [hadPurchase] = useState(() => Boolean(order) && number(order.personal_purchase) > 0);
+  const showPos = settings.showPos || hadPos;
+  const showPurchase = settings.showPurchase || hadPurchase;
 
   function changeMode(mode) {
     setForm((f) => {
@@ -81,7 +88,7 @@ export default function OrderSheet({ order, busy, onSave, onClose }) {
     if (ok && nextAgain) {
       // برای ثبت پشت‌سرهم: تاریخ، نوع دریافت و وضعیت می‌ماند؛ بقیه پاک می‌شود.
       setForm((f) => ({
-        ...initialForm(null), order_date: f.order_date, direct_mode: f.direct_mode === 'both' ? 'cash' : f.direct_mode, status: f.status,
+        ...initialForm(null, settings), order_date: f.order_date, direct_mode: f.direct_mode === 'both' ? 'cash' : f.direct_mode, status: f.status,
       }));
       setTimeout(() => numberRef.current?.focus(), 50);
     }
@@ -148,17 +155,21 @@ export default function OrderSheet({ order, busy, onSave, onClose }) {
             </Field>
           )}
 
-          <Field label="کل مبلغ پوز دفتر" hint="هرچه روی کارت‌خوان دفتر کشیده شده: فاکتور + کرایه (+ خرید شخصی، اگر در پوز بوده)">
-            <MoneyInput value={form.office_pos} onChange={(v) => set({ office_pos: v })} />
-          </Field>
+          {showPos && (
+            <Field label="کل مبلغ پوز دفتر" hint="هرچه روی کارت‌خوان دفتر کشیده شده: فاکتور + کرایه (+ خرید شخصی، اگر در پوز بوده)">
+              <MoneyInput value={form.office_pos} onChange={(v) => set({ office_pos: v })} />
+            </Field>
+          )}
         </fieldset>
 
-        <fieldset className="group">
-          <legend>خرید از جیب پیک</legend>
-          <Field label="مبلغ خریدی که برای مشتری از جیب خودت دادی" hint="این مبلغ ۱۰۰٪ به «طلب از دفتر» اضافه می‌شود و در پایهٔ کمیسیون نمی‌آید.">
-            <MoneyInput value={form.personal_purchase} onChange={(v) => set({ personal_purchase: v })} />
-          </Field>
-        </fieldset>
+        {showPurchase && (
+          <fieldset className="group">
+            <legend>خرید از جیب پیک</legend>
+            <Field label="مبلغ خریدی که برای مشتری از جیب خودت دادی" hint="این مبلغ ۱۰۰٪ به «طلب از دفتر» اضافه می‌شود و در پایهٔ کمیسیون نمی‌آید.">
+              <MoneyInput value={form.personal_purchase} onChange={(v) => set({ personal_purchase: v })} />
+            </Field>
+          </fieldset>
+        )}
 
         <Field label="وضعیت" as="div">
           <Segmented label="وضعیت سفارش" value={form.status} onChange={(v) => set({ status: v })}

@@ -46,7 +46,7 @@ export default function SettlementSheet({ settlement, defaultRange, busy, onSave
           <Field label="پایان دوره" as="div"><JalaliDateInput label="پایان دوره (شمسی)" value={form.period_end} required onChange={(v) => set({ period_end: v })} /></Field>
         </div>
         <Field label="واریزی دفتر به تو" hint="مبلغی که دفتر برای کرایه‌ها به حسابت ریخته"><MoneyInput value={form.office_transfer_received} onChange={(v) => set({ office_transfer_received: v })} /></Field>
-        <Field label="پول نقد تحویل‌داده‌شده به دفتر"><MoneyInput value={form.cash_handed_over} onChange={(v) => set({ cash_handed_over: v })} /></Field>
+        <Field label="پول نقد تحویل‌داده‌شده به دفتر" hint="بخشی از کرایه‌ات که نقد گرفتی و به دفتر دادی؛ به «طلب از دفتر» اضافه می‌شود."><MoneyInput value={form.cash_handed_over} onChange={(v) => set({ cash_handed_over: v })} /></Field>
         <Field label="کمیسیونی که پرداخت کردی" hint="پرداخت‌شده در اپ دفتر"><MoneyInput value={form.commission_paid} onChange={(v) => set({ commission_paid: v })} /></Field>
         <Field label="یادداشت"><input value={form.notes} onChange={(e) => set({ notes: e.target.value })} /></Field>
         {error && <p className="field-error" role="alert">{error}</p>}

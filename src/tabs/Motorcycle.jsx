@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { EXPENSE_CATEGORIES, money } from '../lib/format';
 import { number } from '../lib/calc';
 import { jalaliDate } from '../lib/jalali';
+import { useSettings } from '../lib/settings';
 import { Empty, Icon, Menu, Num, ShowMore, Stat } from '../components/ui';
 
 export default function Motorcycle({ periodExpenses, allExpenses, onAdd, onEdit, onDelete, onExport }) {
@@ -13,7 +14,8 @@ export default function Motorcycle({ periodExpenses, allExpenses, onAdd, onEdit,
   }, [periodExpenses]);
   const max = byCategory[0]?.[1] || 1;
   const [showAll, setShowAll] = useState(false);
-  const LIMIT = 10;
+  const { settings } = useSettings();
+  const LIMIT = settings.limitExpenses;
   const shown = showAll ? periodExpenses : periodExpenses.slice(0, LIMIT);
 
   return (

@@ -1,10 +1,11 @@
 import { reconciliationState } from '../lib/calc';
 import { money } from '../lib/format';
 import { jalaliDate } from '../lib/jalali';
+import { useSettings } from '../lib/settings';
 import { Icon, Num } from './ui';
 
 const STATE_COPY = {
-  balanced: { tone: 'ok', icon: 'check', title: 'تراز است', text: 'کرایه و خرید شخصی با دریافتی مستقیم و واریزی دفتر می‌خواند.' },
+  balanced: { tone: 'ok', icon: 'check', title: 'تراز است', text: 'کرایه، خرید شخصی و نقد تحویلی با دریافتی مستقیم و واریزی دفتر می‌خواند.' },
   short: { tone: 'warn', icon: 'alert', title: 'طلب از دفتر', text: 'این مبلغ هنوز نه دستت رسیده و نه دفتر واریز کرده؛ با دفتر (یا مشتری) پیگیری کن.' },
   over: { tone: 'info', icon: 'alert', title: 'اضافه‌دریافت', text: 'بیشتر از کرایه و خرید ثبت‌شده دریافت شده؛ سفارش یا مبلغی جا افتاده یا تسویه تکراری است.' },
 };
@@ -14,12 +15,15 @@ const resultLabel = (kind) => (kind === 'over' ? 'اضافه‌دریافت' : k
 export default function ReconCard({
   stats, rec, partial, settlementCount, variant = 'summary', onFocusSettlement, onAddSettlement, onOpenAccounts,
 }) {
-  // «طلب از دفتر» = کرایه − دریافتی مستقیم + خرید از جیب پیک − واریزی دفتر
-  const state = reconciliationState(rec.claim);
-  const fareOnly = reconciliationState(rec.difference);
+  const { settings } = useSettings();
+  const tolerance = settings.balanceTolerance;
+  // «طلب از دفتر» = کرایه − دریافتی مستقیم + خرید از جیب پیک + نقد تحویلی به دفتر − واریزی دفتر
+  const state = reconciliationState(rec.claim, tolerance);
+  const fareOnly = reconciliationState(rec.difference, tolerance);
   const copy = STATE_COPY[state.kind];
   const full = variant === 'full';
   const hasPurchase = stats.personalPurchase > 0;
+  const hasHandover = rec.cashHandedOver > 0;
 
   return (
     <section className={`card recon recon-${copy.tone}`} aria-label="طلب از دفتر">
@@ -32,7 +36,8 @@ export default function ReconCard({
         <dl className="equation">
           <div><dt>جمع کرایه</dt><dd><Num>{money(stats.fare)}</Num></dd></div>
           <div className="minus"><dt>دریافتی مستقیم <small>(نقد {money(stats.cash)} + کارت {money(stats.card)})</small></dt><dd><Num>{money(stats.direct)}</Num></dd></div>
-          <div className="plus"><dt>خرید از جیب پیک <small>(۱۰۰٪ برمی‌گردد)</small></dt><dd><Num>{money(stats.personalPurchase)}</Num></dd></div>
+          {hasPurchase && <div className="plus"><dt>خرید از جیب پیک <small>(۱۰۰٪ برمی‌گردد)</small></dt><dd><Num>{money(stats.personalPurchase)}</Num></dd></div>}
+          {hasHandover && <div className="plus"><dt>نقد تحویلی به دفتر <small>(بخشی از کرایه‌ات)</small></dt><dd><Num>{money(rec.cashHandedOver)}</Num></dd></div>}
           <div className="minus"><dt>واریزی دفتر به تو</dt><dd><Num>{money(rec.officePaid)}</Num></dd></div>
           <div className={`result result-${copy.tone}`}><dt>{resultLabel(state.kind)}</dt><dd><Num>{money(state.amount)}</Num></dd></div>
         </dl>
@@ -43,10 +48,17 @@ export default function ReconCard({
       )}
       <p className="muted recon-text">{copy.text}</p>
 
-      {hasPurchase && (
+      {state.kind === 'balanced' && state.residual !== 0 && (
+        <p className="note recon-residual">
+          اختلاف جزئی <Num>{money(Math.abs(state.residual))}</Num> تومان {state.residual > 0 ? '(کمتر دریافت‌شده)' : '(بیشتر دریافت‌شده)'}
+          در حد تحمل تنظیم‌شده (<Num>{money(tolerance)}</Num>) است؛ احتمالاً کارمزد پوز. تراز حساب شد.
+        </p>
+      )}
+
+      {(hasPurchase || hasHandover) && (
         <p className="muted recon-sub">
-          فقط کرایه (بدون خرید شخصی): {fareOnly.kind === 'balanced' ? 'تراز' : `${resultLabel(fareOnly.kind)} ${money(fareOnly.amount)}`}
-          {' '}— اگر واریزی دفتر شامل بازپرداخت خرید است، ردیف «خرید از جیب پیک» همان را جبران می‌کند.
+          فقط کرایه (بدون خرید و نقد تحویلی): {fareOnly.kind === 'balanced' ? 'تراز' : `${resultLabel(fareOnly.kind)} ${money(fareOnly.amount)}`}
+          {' '}— اگر واریزی دفتر شامل بازپرداخت خرید یا نقد تحویلی است، ردیف‌های بالا همان را جبران می‌کنند.
         </p>
       )}
 

@@ -26,6 +26,12 @@ export function toAmount(value) {
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
+/** ارقام انگلیسی → فارسی (فقط برای برچسب‌های متنی مثل «۲۰٪») */
+export const faDigits = (value) => String(value).replace(/\d/g, (d) => FA_DIGITS[Number(d)]).replace('.', '٫');
+
+/** نرخ کمیسیون (درصد) به شکل «۲۰٪» یا «۱۷٫۵٪» */
+export const pctLabel = (percent) => `${faDigits(Number(percent) || 0)}٪`;
+
 /** فقط رقم‌ها را نگه می‌دارد (برای فیلدهای مبلغ). */
 export const digitsOnly = (value) => normalizeDigits(value).replace(/\D/g, '');
 
